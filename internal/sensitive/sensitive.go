@@ -23,7 +23,7 @@ import (
 const TokenLimit = 512
 
 var (
-	ssnPattern   = regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}\b`)
+	ssnPattern   = regexp.MustCompile(`\b\d{3}-\d{2}-\d{4}`)
 	ibanPattern  = regexp.MustCompile(`\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b`)
 	tokenPattern = regexp.MustCompile(`\[(PAN|SSN|IBAN)_\d+\]`)
 )
@@ -170,7 +170,14 @@ func findSensitive(text string) []sensitiveSpan {
 	for _, loc := range ssnPattern.FindAllStringIndex(text, -1) {
 		value := text[loc[0]:loc[1]]
 		if validSSN(value) {
-			out = append(out, sensitiveSpan{loc[0], loc[1], "SSN", value})
+			// Absorb digits that follow with no separator: an SSN printed
+			// against a reference number is one unbroken sensitive run, and
+			// stopping at the ninth digit would leave the rest in clear.
+			end := loc[1]
+			for end < len(text) && isDigit(text[end]) {
+				end++
+			}
+			out = append(out, sensitiveSpan{loc[0], end, "SSN", text[loc[0]:end]})
 		}
 	}
 	for _, loc := range ibanPattern.FindAllStringIndex(text, -1) {
@@ -185,6 +192,29 @@ func findSensitive(text string) []sensitiveSpan {
 		}
 		return out[i].end > out[j].end
 	})
+	return mergeSensitiveSpans(out, text)
+}
+
+// mergeSensitiveSpans splits overlapping spans so each covers a disjoint
+// region. Masking the earlier span would otherwise skip a later span that
+// starts inside it and runs on past its end, leaving that tail in clear — for
+// example an SSN followed immediately by a PAN. The tail keeps the later
+// span's kind and takes the uncovered text as its value, so Substitute still
+// rebuilds the original text exactly.
+func mergeSensitiveSpans(spans []sensitiveSpan, text string) []sensitiveSpan {
+	out := spans[:0]
+	last := 0
+	for _, sp := range spans {
+		if sp.end <= last {
+			continue
+		}
+		if sp.start < last {
+			sp.start = last
+			sp.value = text[sp.start:sp.end]
+		}
+		out = append(out, sp)
+		last = sp.end
+	}
 	return out
 }
 

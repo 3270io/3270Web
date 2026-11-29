@@ -107,3 +107,83 @@ func TestTokenizerForgetsTheOldestValuePastTheLimit(t *testing.T) {
 		t.Fatalf("the newest mapping should still be present: %v", err)
 	}
 }
+
+// A sensitive run next to another one must not leave digits between them in
+// clear. Before merging, an SSN glued to a longer digit run was never seen at
+// all (its trailing word boundary failed), and a PAN starting inside an SSN
+// was skipped by the masker, which leaked the tail.
+func TestMaskHidesOverlappingSensitiveRuns(t *testing.T) {
+	cases := []struct {
+		name, in, want string
+	}{
+		{"ssn glued to a digit tail", "123-45-6789123456789012", "[SSN_1]"},
+		{"ssn overlaps a luhn-valid pan", "123-45-6789123456789019", "[SSN_1]"},
+		{"ssn followed by a letter", "123-45-6789ABC", "[SSN_1]ABC"},
+		{"separated ssn and pan", "123-45-6789 4111111111111111", "[SSN_1] [PAN_1]"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			tok := NewTokenizer()
+			got := tok.Mask(tc.in)
+			if got != tc.want {
+				t.Fatalf("Mask(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+			if strings.ContainsAny(tokenPattern.ReplaceAllString(got, ""), "0123456789") {
+				t.Errorf("Mask(%q) left digits in clear: %q", tc.in, got)
+			}
+		})
+	}
+}
+
+func TestMergeSensitiveSpansCoversEveryOverlap(t *testing.T) {
+	text := "123-45-6789123456789019"
+	cases := []struct {
+		name string
+		in   []sensitiveSpan
+		want []sensitiveSpan
+	}{
+		{
+			name: "later span straddles the first",
+			in: []sensitiveSpan{
+				{0, 11, "SSN", "123-45-6789"},
+				{7, 23, "PAN", "6789123456789019"},
+			},
+			want: []sensitiveSpan{
+				{0, 11, "SSN", "123-45-6789"},
+				{11, 23, "PAN", "123456789019"},
+			},
+		},
+		{
+			name: "later span is swallowed",
+			in: []sensitiveSpan{
+				{0, 23, "SSN", text},
+				{7, 23, "PAN", "6789123456789019"},
+			},
+			want: []sensitiveSpan{{0, 23, "SSN", text}},
+		},
+		{
+			name: "disjoint spans are unchanged",
+			in: []sensitiveSpan{
+				{0, 11, "SSN", "123-45-6789"},
+				{12, 28, "PAN", "4111111111111111"},
+			},
+			want: []sensitiveSpan{
+				{0, 11, "SSN", "123-45-6789"},
+				{12, 28, "PAN", "4111111111111111"},
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mergeSensitiveSpans(tc.in, text)
+			if len(got) != len(tc.want) {
+				t.Fatalf("merged %d spans, want %d: %v", len(got), len(tc.want), got)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Errorf("span %d = %+v, want %+v", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
