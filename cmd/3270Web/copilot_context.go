@@ -125,7 +125,7 @@ func writeScreenContext(sb *strings.Builder, screen *host.Screen, tokens *sensit
 		sb.WriteString(fmt.Sprintf("- Cursor: row %d, col %d (0-indexed)\n", r, col))
 	}
 
-	labels := fieldLabels(screen)
+	labels := fieldLabels(screen, tokens)
 	inputs := make([]*host.Field, 0)
 	for _, f := range screen.Fields {
 		if f == nil || f.IsProtected() || f.IsZeroLength() {
@@ -148,7 +148,7 @@ func writeScreenContext(sb *strings.Builder, screen *host.Screen, tokens *sensit
 		}
 		line := fmt.Sprintf("  - row %d, col %d [%s]", f.StartY, f.StartX, strings.Join(flags, ", "))
 		if label := labels[f]; label != "" {
-			line += " label: " + tokens.Mask(label)
+			line += " label: " + label
 		}
 		if v := strings.TrimSpace(visibleFieldValue(f, tokens)); v != "" {
 			line += " = " + truncateForContext(v, 32)

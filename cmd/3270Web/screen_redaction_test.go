@@ -184,3 +184,37 @@ func TestEveryAIOutputPathMasksSensitiveValues(t *testing.T) {
 		check(t, "fieldWriteJSON", string(body))
 	})
 }
+
+// TestFieldLabelMasksBeforeTruncation guards the ordering in fieldLabels: a
+// caption longer than the label limit used to be shortened before masking, so
+// a cut through a PAN left a sub-threshold digit run that the detector no
+// longer recognised and the label published.
+func TestFieldLabelMasksBeforeTruncation(t *testing.T) {
+	const pan = "4111111111111111"
+	label := pan + " " + strings.Repeat("X", 35)
+	s := &host.Screen{
+		Width:       80,
+		Height:      1,
+		IsFormatted: true,
+		Buffer:      make([][]rune, 1),
+	}
+	s.Buffer[0] = []rune(strings.Repeat(" ", s.Width))
+	copy(s.Buffer[0], []rune(label))
+	copy(s.Buffer[0][len(label)+1:], []rune("SMITH"))
+	s.Fields = append(s.Fields, host.NewField(s, host.AttrProtected, 0, 0, len(label)-1, 0, 0, 0))
+	s.Fields = append(s.Fields, host.NewField(s, 0x00, len(label)+1, 0, 79, 0, 0, 0))
+
+	body, err := json.Marshal(screenToJSON(s, sensitive.NewTokenizer()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(body)
+	for _, fragment := range []string{pan[:4], pan[4:]} {
+		if strings.Contains(out, fragment) {
+			t.Errorf("truncated label leaked %q: %s", fragment, out)
+		}
+	}
+	if !strings.Contains(out, "[PAN_1]") {
+		t.Errorf("label is missing the PAN placeholder: %s", out)
+	}
+}

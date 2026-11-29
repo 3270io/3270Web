@@ -576,7 +576,7 @@ func screenToJSON(s *host.Screen, tokens *sensitive.Tokenizer) gin.H {
 	if s == nil {
 		return gin.H{}
 	}
-	labels := fieldLabels(s)
+	labels := fieldLabels(s, tokens)
 	fields := make([]gin.H, 0, len(s.Fields))
 	for _, f := range s.Fields {
 		if f == nil {
@@ -598,7 +598,7 @@ func screenToJSON(s *host.Screen, tokens *sensitive.Tokenizer) gin.H {
 			"length":    fieldLength(f),
 		}
 		if label := labels[f]; label != "" {
-			entry["label"] = tokens.Mask(label)
+			entry["label"] = label
 		}
 		fields = append(fields, entry)
 	}
