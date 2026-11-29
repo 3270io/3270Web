@@ -64,6 +64,18 @@ func (s *Session) SensitiveTokenizer() *sensitive.Tokenizer {
 	return s.sensitiveTokens
 }
 
+// ResetSensitiveTokens drops every placeholder this session has issued. Called
+// when the session is re-pointed at another host, so a placeholder issued from
+// the previous host's data cannot resolve against the new one.
+func (s *Session) ResetSensitiveTokens() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sensitiveTokens = nil
+}
+
 // RecordScreen appends a screen to the session's history, ignoring a repeat of
 // the screen already at the top. Every display path calls this and several can
 // fire for the same screen (a submit's refresh, then the idle SSE poll), so
