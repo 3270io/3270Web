@@ -12,6 +12,7 @@ import (
 
 	"github.com/jnnngs/3270Web/internal/chaos"
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/sensitive"
 	"github.com/jnnngs/3270Web/internal/session"
 )
 
@@ -94,7 +95,7 @@ func (app *App) CopilotContextHandler(c *gin.Context) {
 		if rows, cols, ok := app.modelDimensions(); ok {
 			displayed = limitScreenForDisplay(screen, rows, cols)
 		}
-		writeScreenContext(&hostDerived, displayed)
+		writeScreenContext(&hostDerived, displayed, s.SensitiveTokenizer())
 		if known {
 			writeKnownScreenContext(&hostDerived, areaHash, area)
 		}
@@ -111,12 +112,12 @@ func (app *App) CopilotContextHandler(c *gin.Context) {
 // writeScreenContext appends the live screen: its text with hidden fields
 // masked, and its input fields with their labels. Everything it writes is
 // host data.
-func writeScreenContext(sb *strings.Builder, screen *host.Screen) {
+func writeScreenContext(sb *strings.Builder, screen *host.Screen, tokens *sensitive.Tokenizer) {
 	sb.WriteString("## Current screen\n")
 	// One redacted rendering, used for the title and the body alike. The
 	// title used to be cut from the raw buffer, so a hidden field on the
 	// first non-blank row was quoted in clear.
-	text := redactHiddenFieldText(screen)
+	text := redactHiddenFieldText(screen, tokens)
 	if title := firstNonEmptyScreenLine(text); title != "" {
 		sb.WriteString("- Title: " + title + "\n")
 	}
@@ -147,9 +148,9 @@ func writeScreenContext(sb *strings.Builder, screen *host.Screen) {
 		}
 		line := fmt.Sprintf("  - row %d, col %d [%s]", f.StartY, f.StartX, strings.Join(flags, ", "))
 		if label := labels[f]; label != "" {
-			line += " label: " + label
+			line += " label: " + tokens.Mask(label)
 		}
-		if v := strings.TrimSpace(visibleFieldValue(f)); v != "" {
+		if v := strings.TrimSpace(visibleFieldValue(f, tokens)); v != "" {
 			line += " = " + truncateForContext(v, 32)
 		}
 		sb.WriteString(line + "\n")

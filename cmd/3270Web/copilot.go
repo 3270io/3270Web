@@ -16,6 +16,7 @@ import (
 	"github.com/jnnngs/3270Web/internal/chaos"
 	"github.com/jnnngs/3270Web/internal/copilot"
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/sensitive"
 	"github.com/jnnngs/3270Web/internal/session"
 )
 
@@ -206,10 +207,12 @@ func recordFieldWrite(s *session.Session, row, col int, text string) {
 // masked: the caller learns that the field now holds something of that length,
 // which it knew, and not the characters, which must not travel back into a
 // model's context or a browser transcript.
-func fieldWriteJSON(w *host.FieldWrite) gin.H {
+func fieldWriteJSON(w *host.FieldWrite, tokens *sensitive.Tokenizer) gin.H {
 	value := w.Value
 	if w.Hidden {
 		value = strings.Repeat("*", len([]rune(value)))
+	} else {
+		value = tokens.Mask(value)
 	}
 	out := gin.H{
 		"row":    w.Row,
@@ -258,8 +261,13 @@ func (app *App) ScreenWriteHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	text, err := s.SensitiveTokenizer().Substitute(body.Text)
+	if err != nil {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+		return
+	}
 
-	req := fieldWriteRequest{Text: body.Text, Erase: body.Erase == nil || *body.Erase}
+	req := fieldWriteRequest{Text: text, Erase: body.Erase == nil || *body.Erase}
 	if fieldKey := strings.TrimSpace(body.FieldKey); fieldKey != "" {
 		fkRow, fkCol, _, ok := chaos.ParseMindMapFieldKey(fieldKey)
 		if !ok {
@@ -295,7 +303,7 @@ func (app *App) ScreenWriteHandler(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "field": fieldWriteJSON(result)})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "field": fieldWriteJSON(result, s.SensitiveTokenizer())})
 }
 
 // errUnrecognizedAID marks a submit that named a key which does not exist.
@@ -564,7 +572,7 @@ func (app *App) ScreenJSONHandler(c *gin.Context) {
 
 // screenToJSON renders a screen for a model: text and fields with hidden
 // values removed, the keyboard's state in a word, and a label for each field.
-func screenToJSON(s *host.Screen) gin.H {
+func screenToJSON(s *host.Screen, tokens *sensitive.Tokenizer) gin.H {
 	if s == nil {
 		return gin.H{}
 	}
@@ -583,14 +591,14 @@ func screenToJSON(s *host.Screen) gin.H {
 			"col":       f.StartX,
 			"endRow":    f.EndY,
 			"endCol":    f.EndX,
-			"value":     visibleFieldValue(f),
+			"value":     visibleFieldValue(f, tokens),
 			"protected": f.IsProtected(),
 			"numeric":   f.IsNumeric(),
 			"hidden":    f.IsHidden(),
 			"length":    fieldLength(f),
 		}
 		if label := labels[f]; label != "" {
-			entry["label"] = label
+			entry["label"] = tokens.Mask(label)
 		}
 		fields = append(fields, entry)
 	}
@@ -598,7 +606,7 @@ func screenToJSON(s *host.Screen) gin.H {
 	out := gin.H{
 		"width":     s.Width,
 		"height":    s.Height,
-		"text":      redactHiddenFieldText(s),
+		"text":      redactHiddenFieldText(s, tokens),
 		"fields":    fields,
 		"formatted": s.IsFormatted,
 		"status":    strings.TrimSpace(s.Status),

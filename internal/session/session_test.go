@@ -197,3 +197,21 @@ func TestListSessionsFor_EmptyOwnerMatchesNothing(t *testing.T) {
 		t.Errorf("CountFor(\"\") = %d, want 0", got)
 	}
 }
+
+// Each 3270 session owns its placeholder map: a token issued in one
+// conversation must never resolve in another.
+func TestSensitiveTokenizerIsPerSession(t *testing.T) {
+	m := NewManager()
+	a := m.CreateSession(nil)
+	b := m.CreateSession(nil)
+
+	if got := a.SensitiveTokenizer().Mask("4111111111111111"); got != "[PAN_1]" {
+		t.Fatalf("session a token = %q, want [PAN_1]", got)
+	}
+	if _, err := b.SensitiveTokenizer().Substitute("[PAN_1]"); err == nil {
+		t.Fatal("session b resolved a token issued in session a")
+	}
+	if got := b.SensitiveTokenizer().Mask("4000000000000002"); got != "[PAN_1]" {
+		t.Fatalf("session b should number its own tokens from 1, got %q", got)
+	}
+}

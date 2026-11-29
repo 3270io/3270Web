@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/sensitive"
 )
 
 // This file holds the single definition of what a hidden 3270 field is
@@ -20,13 +21,14 @@ import (
 // the second one shipped without the redaction the first one has. Keeping
 // the rule beside its callers is what stops a third from repeating it.
 
-// visibleFieldValue returns what a field may disclose: its value, or the
-// empty string when the field is hidden.
-func visibleFieldValue(f *host.Field) string {
+// visibleFieldValue returns what a field may disclose: its value with any
+// PAN, SSN or IBAN replaced by a placeholder, or the empty string when the
+// field is hidden.
+func visibleFieldValue(f *host.Field, tokens *sensitive.Tokenizer) string {
 	if f == nil || f.IsHidden() {
 		return ""
 	}
-	return f.GetValue()
+	return tokens.Mask(f.GetValue())
 }
 
 // hiddenCells returns the linear buffer positions covered by hidden fields,
@@ -67,18 +69,19 @@ func hiddenCells(s *host.Screen) map[int]bool {
 }
 
 // redactHiddenFieldText returns the screen's text with any hidden (e.g.
-// password) field's characters replaced by '*'.
-func redactHiddenFieldText(s *host.Screen) string {
+// password) field's characters replaced by '*' and any PAN, SSN or IBAN
+// replaced by a placeholder.
+func redactHiddenFieldText(s *host.Screen, tokens *sensitive.Tokenizer) string {
 	if s == nil {
 		return ""
 	}
 	text := s.Text()
 	if s.Width <= 0 {
-		return text
+		return tokens.Mask(text)
 	}
 	hidden := hiddenCells(s)
 	if len(hidden) == 0 {
-		return text
+		return tokens.Mask(text)
 	}
 	lines := strings.Split(text, "\n")
 	for pos := range hidden {
@@ -92,7 +95,7 @@ func redactHiddenFieldText(s *host.Screen) string {
 			lines[y] = string(line)
 		}
 	}
-	return strings.Join(lines, "\n")
+	return tokens.Mask(strings.Join(lines, "\n"))
 }
 
 // fieldLength reports how many character positions a field covers.

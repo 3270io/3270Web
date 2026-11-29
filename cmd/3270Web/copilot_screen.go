@@ -136,7 +136,7 @@ func (app *App) sessionScreenJSON(s *session.Session, screen *host.Screen) gin.H
 	if rows, cols, ok := app.modelDimensions(); ok {
 		displayed = limitScreenForDisplay(screen, rows, cols)
 	}
-	out := screenToJSON(displayed)
+	out := screenToJSON(displayed, s.SensitiveTokenizer())
 
 	mm := app.mindMapFor(s)
 	if hash := chaos.CurrentScreenHash(mm, screen); hash != "" {

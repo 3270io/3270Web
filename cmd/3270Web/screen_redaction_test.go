@@ -3,11 +3,13 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/sensitive"
 )
 
 // passwordScreen builds a screen with a hidden password field holding
@@ -48,7 +50,7 @@ func TestEveryScreenSerializerRedactsHiddenFields(t *testing.T) {
 	// Each serializer names its own keys; the rule is identical.
 	serializers := []struct {
 		name      string
-		render    func(*host.Screen) gin.H
+		render    func(*host.Screen, *sensitive.Tokenizer) gin.H
 		rowKey    string
 		colKey    string
 		hiddenAt  [2]int // row, col of the hidden field
@@ -60,7 +62,7 @@ func TestEveryScreenSerializerRedactsHiddenFields(t *testing.T) {
 
 	for _, sz := range serializers {
 		t.Run(sz.name, func(t *testing.T) {
-			out := sz.render(passwordScreen())
+			out := sz.render(passwordScreen(), sensitive.NewTokenizer())
 
 			text, _ := out["text"].(string)
 			if strings.Contains(text, "hunter2") {
@@ -104,4 +106,81 @@ func TestEveryScreenSerializerRedactsHiddenFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+// sensitiveScreen is a screen with a PAN, an SSN and an IBAN in the screen
+// text, in visible field values, and in a field label.
+func sensitiveScreen() *host.Screen {
+	s := &host.Screen{
+		Width:       80,
+		Height:      2,
+		IsFormatted: true,
+		Buffer:      make([][]rune, 2),
+	}
+	for i := range s.Buffer {
+		s.Buffer[i] = []rune(strings.Repeat(" ", s.Width))
+	}
+	label := "CARD 4111111111111111 SSN 123-45-6789"
+	copy(s.Buffer[0], []rune(label))
+	copy(s.Buffer[0][len(label)+2:], []rune("SMITH"))
+	copy(s.Buffer[1], []rune("IBAN GB82WEST12345698765432"))
+	s.Fields = append(s.Fields, host.NewField(s, host.AttrProtected, 0, 0, len(label)-1, 0, 0, 0))
+	s.Fields = append(s.Fields, host.NewField(s, 0x00, len(label)+2, 0, 79, 0, 0, 0))
+	s.Fields = append(s.Fields, host.NewField(s, 0x00, 0, 1, 79, 1, 0, 0))
+	return s
+}
+
+// TestEveryAIOutputPathMasksSensitiveValues covers all four places a screen
+// reaches a model or an external client. A detector that only some of them
+// call is a leak down the others.
+func TestEveryAIOutputPathMasksSensitiveValues(t *testing.T) {
+	realValues := []string{"4111111111111111", "123-45-6789", "GB82WEST12345698765432"}
+	placeholders := []string{"[PAN_1]", "[SSN_1]", "[IBAN_1]"}
+	tokens := sensitive.NewTokenizer()
+
+	check := func(t *testing.T, name, text string) {
+		t.Helper()
+		for _, value := range realValues {
+			if strings.Contains(text, value) {
+				t.Errorf("%s leaked %q: %s", name, value, text)
+			}
+		}
+		for _, placeholder := range placeholders {
+			if !strings.Contains(text, placeholder) {
+				t.Errorf("%s is missing %q: %s", name, placeholder, text)
+			}
+		}
+	}
+
+	for _, render := range []struct {
+		name string
+		fn   func(*host.Screen, *sensitive.Tokenizer) gin.H
+	}{
+		{"screenToJSON", screenToJSON},
+		{"screenToPublicJSON", screenToPublicJSON},
+	} {
+		t.Run(render.name, func(t *testing.T) {
+			body, err := json.Marshal(render.fn(sensitiveScreen(), tokens))
+			if err != nil {
+				t.Fatal(err)
+			}
+			check(t, render.name, string(body))
+		})
+	}
+
+	t.Run("writeScreenContext", func(t *testing.T) {
+		var b strings.Builder
+		writeScreenContext(&b, sensitiveScreen(), tokens)
+		check(t, "writeScreenContext", b.String())
+	})
+
+	t.Run("fieldWriteJSON", func(t *testing.T) {
+		value := strings.Join(realValues, " ")
+		body, err := json.Marshal(fieldWriteJSON(
+			&host.FieldWrite{Value: value, Length: len(value)}, tokens))
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(t, "fieldWriteJSON", string(body))
+	})
 }
