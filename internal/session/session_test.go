@@ -197,3 +197,40 @@ func TestListSessionsFor_EmptyOwnerMatchesNothing(t *testing.T) {
 		t.Errorf("CountFor(\"\") = %d, want 0", got)
 	}
 }
+
+// Each 3270 session owns its placeholder map: a token issued in one
+// conversation must never resolve in another.
+func TestSensitiveTokenizerIsPerSession(t *testing.T) {
+	m := NewManager()
+	a := m.CreateSession(nil)
+	b := m.CreateSession(nil)
+
+	if got := a.SensitiveTokenizer().Mask("4111111111111111"); got != "[PAN_1]" {
+		t.Fatalf("session a token = %q, want [PAN_1]", got)
+	}
+	if _, err := b.SensitiveTokenizer().Substitute("[PAN_1]"); err == nil {
+		t.Fatal("session b resolved a token issued in session a")
+	}
+	if got := b.SensitiveTokenizer().Mask("4000000000000002"); got != "[PAN_1]" {
+		t.Fatalf("session b should number its own tokens from 1, got %q", got)
+	}
+}
+
+// Re-pointing a session at another host ends the placeholders issued for the
+// old one. Otherwise a token naming host A's card number would resolve on
+// host B, which has no business seeing it.
+func TestResetSensitiveTokensForgetsEveryToken(t *testing.T) {
+	m := NewManager()
+	s := m.CreateSession(nil)
+
+	if got := s.SensitiveTokenizer().Mask("4111111111111111"); got != "[PAN_1]" {
+		t.Fatalf("token = %q, want [PAN_1]", got)
+	}
+	s.ResetSensitiveTokens()
+	if _, err := s.SensitiveTokenizer().Substitute("[PAN_1]"); err == nil {
+		t.Fatal("a token issued before the reset still resolved")
+	}
+	if got := s.SensitiveTokenizer().Mask("4111111111111111"); got != "[PAN_1]" {
+		t.Fatalf("after a reset numbering should start again, got %q", got)
+	}
+}

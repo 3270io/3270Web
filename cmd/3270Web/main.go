@@ -4445,6 +4445,9 @@ func (app *App) resetSessionHost(c *gin.Context, s *session.Session, hostname st
 			logger.SetVerboseLogging(s.Prefs.VerboseLogging)
 		}
 	})
+	// A placeholder issued while reading the previous host must not resolve
+	// to that host's value on the new one.
+	s.ResetSensitiveTokens()
 	return nil
 }
 

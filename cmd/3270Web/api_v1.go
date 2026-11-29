@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/sensitive"
 	"github.com/jnnngs/3270Web/internal/session"
 	"github.com/jnnngs/3270Web/internal/task"
 )
@@ -417,7 +418,7 @@ func (app *App) APIGetScreen(c *gin.Context) {
 	if rows, cols, ok := app.modelDimensions(); ok {
 		screen = limitScreenForDisplay(screen, rows, cols)
 	}
-	c.JSON(http.StatusOK, screenToPublicJSON(screen))
+	c.JSON(http.StatusOK, screenToPublicJSON(screen, s.SensitiveTokenizer()))
 }
 
 // APISendKey sends one AID or navigation key without first submitting any
@@ -476,17 +477,22 @@ func (app *App) APIWriteField(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "row/col must be >= 0"})
 		return
 	}
-	if host.ContainsForbiddenFieldText(body.Text) {
+	text, err := s.SensitiveTokenizer().Substitute(body.Text)
+	if err != nil {
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+		return
+	}
+	if host.ContainsForbiddenFieldText(text) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "text must not contain CR/LF/TAB"})
 		return
 	}
-	if body.Text == "" && !body.Erase {
+	if text == "" && !body.Erase {
 		// Nothing to type and nothing to clear: the no-op this has always been.
 		c.JSON(http.StatusOK, gin.H{"ok": true})
 		return
 	}
 	result, err := app.writeFieldChecked(s, app.sessionHost(s), fieldWriteRequest{
-		Row: body.Row, Col: body.Col, Text: body.Text, Erase: body.Erase,
+		Row: body.Row, Col: body.Col, Text: text, Erase: body.Erase,
 	})
 	if err != nil {
 		if host.IsFieldWriteError(err) {
@@ -496,7 +502,7 @@ func (app *App) APIWriteField(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"ok": true, "field": fieldWriteJSON(result)})
+	c.JSON(http.StatusOK, gin.H{"ok": true, "field": fieldWriteJSON(result, s.SensitiveTokenizer())})
 }
 
 // APISubmit submits any modified fields with an Enter (or the AID key
@@ -534,7 +540,7 @@ func (app *App) APISubmit(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"ok":     true,
 		"aid":    aid,
-		"screen": screenToPublicJSON(screen),
+		"screen": screenToPublicJSON(screen, s.SensitiveTokenizer()),
 	})
 }
 
@@ -546,7 +552,7 @@ func (app *App) APISubmit(c *gin.Context) {
 // screen_redaction.go. This API is reachable by any bearer-token holder and
 // is what an MCP client reads, so a password left in `value` or in `text`
 // would travel further than the terminal it was typed into.
-func screenToPublicJSON(s *host.Screen) gin.H {
+func screenToPublicJSON(s *host.Screen, tokens *sensitive.Tokenizer) gin.H {
 	if s == nil {
 		return gin.H{}
 	}
@@ -560,7 +566,7 @@ func screenToPublicJSON(s *host.Screen) gin.H {
 			"start_col": f.StartX,
 			"end_row":   f.EndY,
 			"end_col":   f.EndX,
-			"value":     visibleFieldValue(f),
+			"value":     visibleFieldValue(f, tokens),
 			"protected": f.IsProtected(),
 			"numeric":   f.IsNumeric(),
 			"hidden":    f.IsHidden(),
@@ -570,7 +576,7 @@ func screenToPublicJSON(s *host.Screen) gin.H {
 	out := gin.H{
 		"width":     s.Width,
 		"height":    s.Height,
-		"text":      redactHiddenFieldText(s),
+		"text":      redactHiddenFieldText(s, tokens),
 		"formatted": s.IsFormatted,
 		"fields":    fields,
 		"status":    strings.TrimSpace(s.Status),

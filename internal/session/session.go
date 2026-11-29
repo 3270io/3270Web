@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/sensitive"
 )
 
 // Session represents a user session.
@@ -44,6 +45,35 @@ type Session struct {
 	LastPlaybackDelayRange   string
 	LastPlaybackDelayApplied string
 	ScreenHistory            []ScreenHistoryEntry
+
+	sensitiveTokens *sensitive.Tokenizer
+}
+
+// SensitiveTokenizer returns this session's placeholder map, creating it on
+// first use. Masking and substitution for one conversation must go through the
+// same map, or a placeholder the model was shown cannot be written back.
+func (s *Session) SensitiveTokenizer() *sensitive.Tokenizer {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sensitiveTokens == nil {
+		s.sensitiveTokens = sensitive.NewTokenizer()
+	}
+	return s.sensitiveTokens
+}
+
+// ResetSensitiveTokens drops every placeholder this session has issued. Called
+// when the session is re-pointed at another host, so a placeholder issued from
+// the previous host's data cannot resolve against the new one.
+func (s *Session) ResetSensitiveTokens() {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sensitiveTokens = nil
 }
 
 // RecordScreen appends a screen to the session's history, ignoring a repeat of

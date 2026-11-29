@@ -313,6 +313,9 @@ func (app *App) swapSessionHost(c *gin.Context, s *session.Session, profile Conn
 			log.Printf("selection screen: stopping the menu connection: %v", err)
 		}
 	}
+	// Placeholders name values read from the host the session just left, so
+	// they must not carry over to the one it is joining.
+	s.ResetSensitiveTokens()
 
 	setSessionCookie(c, lastTargetCookieName, profile.displayTarget())
 	app.auditRequest(c, audit.EventSessionOpened, audit.Success, profile.displayTarget(),

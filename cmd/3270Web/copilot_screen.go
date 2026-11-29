@@ -11,6 +11,7 @@ import (
 
 	"github.com/jnnngs/3270Web/internal/chaos"
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/sensitive"
 	"github.com/jnnngs/3270Web/internal/session"
 )
 
@@ -31,8 +32,10 @@ const fieldLabelMaxRunes = 48
 
 // fieldLabels gives each unprotected field the nearest protected text that
 // precedes it: on the same row first, then on the row above, which is where a
-// column heading sits. A field with neither has no label.
-func fieldLabels(s *host.Screen) map[*host.Field]string {
+// column heading sits. A field with neither has no label. Sensitive values are
+// masked before the label is shortened, so a truncation cut cannot leave a
+// fragment of a PAN, SSN or IBAN below the detector's threshold.
+func fieldLabels(s *host.Screen, tokens *sensitive.Tokenizer) map[*host.Field]string {
 	out := map[*host.Field]string{}
 	if s == nil || !s.IsFormatted {
 		return out
@@ -46,7 +49,7 @@ func fieldLabels(s *host.Screen) map[*host.Field]string {
 		if f == nil || !f.IsProtected() || f.IsHidden() || f.IsZeroLength() || f.IsMultiline() {
 			continue
 		}
-		text := cleanLabel(f.GetValue())
+		text := cleanLabel(tokens.Mask(f.GetValue()))
 		if text == "" {
 			continue
 		}
@@ -136,7 +139,7 @@ func (app *App) sessionScreenJSON(s *session.Session, screen *host.Screen) gin.H
 	if rows, cols, ok := app.modelDimensions(); ok {
 		displayed = limitScreenForDisplay(screen, rows, cols)
 	}
-	out := screenToJSON(displayed)
+	out := screenToJSON(displayed, s.SensitiveTokenizer())
 
 	mm := app.mindMapFor(s)
 	if hash := chaos.CurrentScreenHash(mm, screen); hash != "" {

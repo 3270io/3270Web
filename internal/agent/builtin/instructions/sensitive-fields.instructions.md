@@ -11,6 +11,18 @@ should not ask for one another way. The same holds for what exploration
 learned: a hidden field's working values and examples are left out of
 `chaos_get_screen`, the session context and every other screen result.
 
+## Placeholders
+
+Card numbers, SSNs and IBANs in ordinary visible fields are replaced with
+stable placeholders such as `[PAN_1]`, `[SSN_1]` and `[IBAN_1]` before you see
+them. The same real value keeps the same placeholder for the whole session, so
+you can still tell whether two values match.
+
+When a task needs one of these values re-entered, write the placeholder into
+the field unchanged. The server replaces it with the real value on the way to
+the host. Never "correct", reformat or invent a placeholder: one that was not
+issued in this session is refused.
+
 ## When a screen needs a secret
 
 Do not ask the user to give you a password, PIN or passphrase in the chat, and
