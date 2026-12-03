@@ -282,6 +282,7 @@ func (app *App) renderSetup(c *gin.Context, status int, errMessage string) {
 		}
 	}
 
+	setNoStoreHeaders(c)
 	c.HTML(status, "setup.html", gin.H{
 		"Error":          errMessage,
 		"SetupCode":      code,
