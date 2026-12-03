@@ -357,8 +357,17 @@
   var refreshButton = document.querySelector('[data-overview-refresh]');
   if (refreshButton) {
     refreshButton.addEventListener('click', function () {
+      if (refreshButton.disabled) return;
+      var originalHtml = refreshButton.innerHTML;
+      refreshButton.disabled = true;
+      refreshButton.setAttribute('aria-busy', 'true');
+      refreshButton.innerHTML = '<span class="spinner" aria-hidden="true"></span> Refreshing…';
       setStatus('');
-      load();
+      load().finally(function () {
+        refreshButton.innerHTML = originalHtml;
+        refreshButton.disabled = false;
+        refreshButton.removeAttribute('aria-busy');
+      });
     });
   }
 
