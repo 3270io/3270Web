@@ -167,7 +167,18 @@ func findSensitive(text string) []sensitiveSpan {
 		}
 		i = j
 	}
-	for _, loc := range ssnPattern.FindAllStringIndex(text, -1) {
+	// The two regexps cost ~170us on an 80x24 screen even when nothing
+	// matches, and Mask runs on every field of every screen sent out. A
+	// byte scan for the shape each one needs rules most text out first; the
+	// regexp still decides every match, so what is masked does not change.
+	var ssnLocs, ibanLocs [][]int
+	if hasSSNShape(text) {
+		ssnLocs = ssnPattern.FindAllStringIndex(text, -1)
+	}
+	if hasIBANShape(text) {
+		ibanLocs = ibanPattern.FindAllStringIndex(text, -1)
+	}
+	for _, loc := range ssnLocs {
 		value := text[loc[0]:loc[1]]
 		if validSSN(value) {
 			// Absorb digits that follow with no separator: an SSN printed
@@ -180,7 +191,7 @@ func findSensitive(text string) []sensitiveSpan {
 			out = append(out, sensitiveSpan{loc[0], end, "SSN", text[loc[0]:end]})
 		}
 	}
-	for _, loc := range ibanPattern.FindAllStringIndex(text, -1) {
+	for _, loc := range ibanLocs {
 		value := text[loc[0]:loc[1]]
 		if validIBAN(value) {
 			out = append(out, sensitiveSpan{loc[0], loc[1], "IBAN", value})
@@ -218,6 +229,39 @@ func mergeSensitiveSpans(spans []sensitiveSpan, text string) []sensitiveSpan {
 	return out
 }
 
+// hasSSNShape reports whether text holds ddd-dd-dddd anywhere, which every
+// ssnPattern match does.
+func hasSSNShape(text string) bool {
+	for i := 0; i+11 <= len(text); i++ {
+		s := text[i : i+11]
+		if s[3] == '-' && s[6] == '-' && isDigit(s[0]) && isDigit(s[1]) && isDigit(s[2]) &&
+			isDigit(s[4]) && isDigit(s[5]) && isDigit(s[7]) && isDigit(s[8]) && isDigit(s[9]) && isDigit(s[10]) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasIBANShape reports whether text holds two capitals, two digits and at
+// least eleven more capitals or digits anywhere, which every ibanPattern
+// match does. Requiring the whole run matters: a message id such as
+// DFHCE3549 has the two-capitals-two-digits start on many CICS screens.
+func hasIBANShape(text string) bool {
+	for i := 0; i+15 <= len(text); i++ {
+		if !isUpper(text[i]) || !isUpper(text[i+1]) || !isDigit(text[i+2]) || !isDigit(text[i+3]) {
+			continue
+		}
+		j := i + 4
+		for j < i+15 && (isUpper(text[j]) || isDigit(text[j])) {
+			j++
+		}
+		if j == i+15 {
+			return true
+		}
+	}
+	return false
+}
+
 func bounded(text string, start, end int) bool {
 	if start > 0 && isAlphaNumeric(text[start-1]) {
 		return false
@@ -226,6 +270,8 @@ func bounded(text string, start, end int) bool {
 }
 
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }
+
+func isUpper(b byte) bool { return b >= 'A' && b <= 'Z' }
 
 func isAlphaNumeric(b byte) bool {
 	return isDigit(b) || (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z')
