@@ -306,6 +306,7 @@ func (app *App) runHLLAPI(h host.Host, fn hllapiFunction, body hllapiRequest) gi
 		if len(tokens) == 0 {
 			return gin.H{"rc": hllapiParameterError, "error": "text is required"}
 		}
+		keySent := false
 		for _, token := range tokens {
 			if token.Key != "" {
 				key, ok := normalizeKey(token.Key)
@@ -322,10 +323,22 @@ func (app *App) runHLLAPI(h host.Host, fn hllapiFunction, body hllapiRequest) gi
 				if err := h.SendKey(key); err != nil {
 					return gin.H{"rc": hllapiSystemError, "error": err.Error()}
 				}
+				keySent = true
 				continue
 			}
 			if host.ContainsForbiddenFieldText(token.Text) {
 				return gin.H{"rc": hllapiParameterError, "error": "text must not contain CR/LF/TAB"}
+			}
+			// A key moves the cursor ("USER@TPASS"), so text after one is typed
+			// where the key left it, not where the call started.
+			if keySent {
+				if err := h.UpdateScreen(); err != nil {
+					return gin.H{"rc": hllapiSystemError, "error": err.Error()}
+				}
+				if screen = hostScreenSnapshot(h); screen == nil {
+					return gin.H{"rc": hllapiSystemError, "error": "the screen is unavailable"}
+				}
+				keySent = false
 			}
 			row, col, ok := screen.StatusCursor()
 			if !ok {

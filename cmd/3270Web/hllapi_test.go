@@ -240,6 +240,43 @@ func TestHLLAPISendKeyTypesThenPresses(t *testing.T) {
 	}
 }
 
+// tabbingHost moves the cursor down a row on Tab, as a host does when the next
+// input field starts there; the plain mock leaves the cursor where it was.
+type tabbingHost struct{ *host.MockHost }
+
+func (h tabbingHost) SendKey(key string) error {
+	if err := h.MockHost.SendKey(key); err != nil {
+		return err
+	}
+	if key == "Tab" {
+		screen := h.GetScreenSnapshot()
+		return h.MoveCursor(screen.CursorY+1, screen.CursorX)
+	}
+	return nil
+}
+
+// "USER01@TSECRET@E" is the logon a ported program sends in one call. The text
+// after the Tab belongs where the Tab left the cursor; typed at the cursor the
+// call started from, it overwrites the user ID and the password field stays
+// empty.
+func TestHLLAPISendKeyTypesTextAfterAKeyAtTheCursorTheKeyLeft(t *testing.T) {
+	_, r, sess, mock, token := snapshotTestApp(t)
+	mock.Screen.CursorY, mock.Screen.CursorX = 5, 10
+	sess.Host = tabbingHost{mock}
+
+	w := doToken(t, r, http.MethodPost, "/api/v1/sessions/"+sess.ID+"/hllapi", token,
+		`{"function":3,"text":"USER01@TSECRET@E"}`)
+	if rc := rcOf(t, w.Body.Bytes()); rc != hllapiOK {
+		t.Fatalf("SendKey: rc = %d (%s)", rc, w.Body.String())
+	}
+	if got := string(mock.Screen.Buffer[5][10:16]); got != "USER01" {
+		t.Errorf("row 6 = %q, want USER01 left where it was typed", got)
+	}
+	if got := string(mock.Screen.Buffer[6][10:16]); got != "SECRET" {
+		t.Errorf("row 7 = %q, want SECRET typed where the Tab moved the cursor", got)
+	}
+}
+
 func TestHLLAPIFieldFunctions(t *testing.T) {
 	_, r, sess, mock, token := snapshotTestApp(t)
 	mock.Screen.Fields = []*host.Field{
