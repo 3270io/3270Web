@@ -35,7 +35,7 @@ func (app *App) UIPreferencesHandler(c *gin.Context) {
 		return
 	}
 
-	if (patch.WorkspaceMode != nil && *patch.WorkspaceMode != "" && *patch.WorkspaceMode != "business" && *patch.WorkspaceMode != "engineering") || (patch.TerminalView != nil && !users.ValidTerminalView(*patch.TerminalView)) {
+	if !validUIPreferencesPatch(patch) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Unknown presentation choice."})
 		return
 	}
@@ -45,6 +45,31 @@ func (app *App) UIPreferencesHandler(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, prefs)
+}
+
+// validUIPreferencesPatch reports whether every choice the patch supplies is
+// one the page offers. A field left out of the patch is not being changed, so
+// it is not checked here. The store checks the merged result again under its
+// lock; this answers the caller with a 400 rather than a 500.
+func validUIPreferencesPatch(patch users.UIPreferencesPatch) bool {
+	if patch.WorkspaceMode != nil && !validWorkspaceMode(*patch.WorkspaceMode) {
+		return false
+	}
+	if patch.TerminalView != nil && !users.ValidTerminalView(*patch.TerminalView) {
+		return false
+	}
+	return true
+}
+
+// validWorkspaceMode reports whether m is a workspace the page can show.
+// Empty means "never chose" and is always allowed, as it is for the terminal
+// view.
+func validWorkspaceMode(m string) bool {
+	switch m {
+	case "", "business", "engineering":
+		return true
+	}
+	return false
 }
 
 func (app *App) uiPreferences(c *gin.Context) users.UIPreferences {
