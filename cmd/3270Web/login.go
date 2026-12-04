@@ -210,6 +210,20 @@ func proxyClaimsHTTPS(c *gin.Context) bool {
 	return reqsec.ForwardedProtoClaimsHTTPS(c.Request)
 }
 
+// setNoStoreHeaders tells every cache in the path not to keep this response.
+//
+// The pages that call this render credential fields — the sign-in form, the
+// first-run setup form, the password-change form — and echo transient state
+// (the typed username, the setup code, a refusal message). A shared proxy, a
+// browser disk cache, or the back-forward cache keeping a copy of any of that
+// turns a one-time submission into something somebody else can read later.
+// no-store refuses storage everywhere; Pragma is the HTTP/1.0 equivalent and
+// is still read by some intermediaries.
+func setNoStoreHeaders(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	c.Header("Pragma", "no-cache")
+}
+
 // LoginPageHandler serves the login form.
 func (app *App) LoginPageHandler(c *gin.Context) {
 	if app.authMode == authz.ModeNone {
@@ -224,6 +238,7 @@ func (app *App) LoginPageHandler(c *gin.Context) {
 }
 
 func (app *App) renderLogin(c *gin.Context, status int, errMessage string) {
+	setNoStoreHeaders(c)
 	c.HTML(status, "login.html", gin.H{
 		"Error": errMessage,
 		// What was typed in the username box comes back, so a mistyped password
@@ -366,6 +381,7 @@ func (app *App) ChangePasswordPageHandler(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/")
 		return
 	}
+	setNoStoreHeaders(c)
 	c.HTML(http.StatusOK, "change-password.html", gin.H{
 		"Error":     "",
 		"MinLength": users.MinPasswordLength,
@@ -450,6 +466,7 @@ func (app *App) failChangePassword(c *gin.Context, message string, status int) {
 		c.AbortWithStatusJSON(status, gin.H{"error": message})
 		return
 	}
+	setNoStoreHeaders(c)
 	c.HTML(status, "change-password.html", gin.H{
 		"Error":     message,
 		"MinLength": users.MinPasswordLength,
