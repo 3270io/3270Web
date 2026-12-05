@@ -46,6 +46,11 @@ Three values are accepted: `none` (the default), `local`, and `oidc` for
 error rather than quietly running without authentication — a setting that looks
 like protection but is not would be worse than none at all.
 
+With `none`, a request that reaches 3270Web over loopback must name a local
+host (`localhost`, `127.0.0.1`, `[::1]`, `0.0.0.0` or this machine's own name)
+and is otherwise refused with `421`. That stops a web page from re-pointing its
+own domain at `127.0.0.1` (DNS rebinding) and driving the terminal as you.
+
 ## First start
 
 Start with `AUTH_MODE=local` and no accounts, and 3270Web waits in setup mode:

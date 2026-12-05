@@ -5,7 +5,11 @@ package main
 import (
 	"log"
 	"net"
+	"net/http"
+	"os"
 	"strings"
+
+	"github.com/gin-gonic/gin"
 
 	"github.com/jnnngs/3270Web/internal/authz"
 )
@@ -71,4 +75,61 @@ func isExposedListenAddr(addr string) bool {
 		return !strings.EqualFold(host, "localhost")
 	}
 	return !ip.IsLoopback()
+}
+
+// LoopbackHostCheck refuses, with no sign-in configured, a request that
+// arrived over loopback but names some other host.
+//
+// That combination is DNS rebinding: a page on attacker.example re-points its
+// own name at 127.0.0.1, so the browser treats this server as that site. Its
+// Origin then matches its Host and passes the CSRF check, and with no sign-in
+// the page is the local administrator. A browser only ever sends a loopback
+// name to a loopback listener of its own accord, so nothing legitimate is
+// refused. Requests arriving on another interface are left alone: anyone who
+// can reach those can already send whatever they like.
+func (app *App) LoopbackHostCheck() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if app.authMode == authz.ModeNone && arrivedOnLoopback(c.Request) && !isLoopbackHostHeader(c.Request.Host) {
+			log.Printf("refusing a request for host %q that arrived on loopback with %s unset", c.Request.Host, authz.ModeEnv)
+			c.AbortWithStatus(http.StatusMisdirectedRequest)
+			return
+		}
+		c.Next()
+	}
+}
+
+func arrivedOnLoopback(r *http.Request) bool {
+	addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if !ok {
+		return false
+	}
+	host, _, err := net.SplitHostPort(addr.String())
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isLoopbackHostHeader(hostHeader string) bool {
+	host := hostHeader
+	if h, _, err := net.SplitHostPort(hostHeader); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.ToLower(strings.Trim(host, "[]")), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return true
+	}
+	// Some distributions map the machine's own name to 127.0.1.1, so a browser
+	// on this machine may legitimately use it. A rebinding page uses its own.
+	if name, err := os.Hostname(); err == nil && name != "" {
+		name = strings.ToLower(name)
+		if host == name || host == strings.SplitN(name, ".", 2)[0] {
+			return true
+		}
+	}
+	// 0.0.0.0 reaches this machine's listeners on Linux and macOS, and people
+	// type it.
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
