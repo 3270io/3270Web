@@ -37,35 +37,6 @@ func DangerousSendKeys() []string {
 	return append([]string(nil), dangerousSendKeys...)
 }
 
-// RequiresApproval reports whether a tool call needs a human to agree to it,
-// returning the key that triggered the rule so the reason can be shown.
-//
-// Args is the decoded arguments object. An argument shape it cannot read is
-// treated as not dangerous rather than as dangerous: the only call this
-// applies to is send_key with a string key, and refusing everything
-// unparseable would stop the panel on malformed input that the server rejects
-// anyway.
-func RequiresApproval(toolName string, args map[string]any) string {
-	if toolName != "send_key" {
-		return ""
-	}
-	key, _ := args["key"].(string)
-	key = strings.TrimSpace(key)
-	if key == "" {
-		return ""
-	}
-	canonical := CanonicalKeyName(key)
-	for _, dangerous := range dangerousSendKeys {
-		if canonical == dangerous {
-			// The caller's spelling, not the canonical one: the message is
-			// shown next to the call the model made, and "PF(3)" beside a
-			// request that said "pf3" reads like a different key.
-			return key
-		}
-	}
-	return ""
-}
-
 // CanonicalKeyName folds the spellings a model produces onto one form, so
 // "pf3", "PF(3)", "PF 3", "pf( 3 )", "F3" and "f03" are one key rather than
 // six.
