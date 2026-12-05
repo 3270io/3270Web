@@ -16,6 +16,8 @@ import (
 	"sync"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/jnnngs/3270Web/internal/chaos"
 )
 
 // Connection profiles.
@@ -133,13 +135,7 @@ func (p *connectionProfileStore) saveLocked(profiles []ConnectionProfile) error 
 	if err := os.MkdirAll(filepath.Dir(p.path), 0o750); err != nil {
 		return err
 	}
-	// Write via a temporary file and rename, so a failure part-way through
-	// cannot leave the deployment with a truncated profile list.
-	tmp := p.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, p.path)
+	return chaos.WriteFileAtomic(p.path, data, 0o600)
 }
 
 // upsert adds or replaces a profile by name (case-insensitively, since
