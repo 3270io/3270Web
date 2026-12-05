@@ -468,3 +468,15 @@ func TestMCPAllowedHostsFenceTheFirstConnectAndUseSession(t *testing.T) {
 		t.Errorf("a refused session must not become the current one, got %q", text)
 	}
 }
+
+// The session list reports an IPv6 host bare; the check must still match it.
+func TestMCPUseSessionAllowsAnIPv6Host(t *testing.T) {
+	t.Setenv("MCP_ALLOWED_HOSTS", "2001:db8::1")
+	inv := newFakeInvoker()
+	inv.routes["GET /api/v1/sessions"] = jsonResponse(`{"sessions":[{"id":"SESSION1","host":"2001:db8::1","port":23}]}`)
+	session := connectMCP(t, inv, mcptools.TierInteract)
+
+	if text, isErr := callText(t, session, "use_session", map[string]any{"id": "SESSION1"}); isErr {
+		t.Fatalf("use_session on an allowed IPv6 host should succeed, got %q", text)
+	}
+}

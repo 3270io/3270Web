@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/jnnngs/3270Web/internal/authz"
+	"github.com/jnnngs/3270Web/internal/reqsec"
 )
 
 // warnIfUnauthenticatedAndExposed says so, loudly, when this instance is
@@ -86,10 +87,12 @@ func isExposedListenAddr(addr string) bool {
 // the page is the local administrator. A browser only ever sends a loopback
 // name to a loopback listener of its own accord, so nothing legitimate is
 // refused. Requests arriving on another interface are left alone: anyone who
-// can reach those can already send whatever they like.
+// can reach those can already send whatever they like. With
+// TRUST_PROXY_HEADERS set the operator has declared a proxy in front, which
+// connects over loopback carrying the public name, so the check stands aside.
 func (app *App) LoopbackHostCheck() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if app.authMode == authz.ModeNone && arrivedOnLoopback(c.Request) && !isLoopbackHostHeader(c.Request.Host) {
+		if app.authMode == authz.ModeNone && !reqsec.TrustProxyHeaders() && arrivedOnLoopback(c.Request) && !isLoopbackHostHeader(c.Request.Host) {
 			log.Printf("refusing a request for host %q that arrived on loopback with %s unset", c.Request.Host, authz.ModeEnv)
 			c.AbortWithStatus(http.StatusMisdirectedRequest)
 			return

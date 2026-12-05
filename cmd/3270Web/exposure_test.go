@@ -50,6 +50,13 @@ func TestLoopbackHostCheckRefusesRebinding(t *testing.T) {
 		t.Errorf("a request on a network interface answered %d, want 200", code)
 	}
 
+	// A reverse proxy on this machine forwards the public name over loopback.
+	t.Setenv("TRUST_PROXY_HEADERS", "true")
+	if code := serve("127.0.0.1:3270", "terminal.corp.example"); code != http.StatusOK {
+		t.Errorf("behind a declared proxy the check should stand aside; answered %d", code)
+	}
+	t.Setenv("TRUST_PROXY_HEADERS", "")
+
 	app.authMode = authz.ModeLocal
 	if code := serve("127.0.0.1:3270", "attacker.example:3270"); code != http.StatusOK {
 		t.Errorf("with sign-in on, the check should stand aside; answered %d", code)

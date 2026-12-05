@@ -196,7 +196,8 @@ func addSessionTools(server *mcp.Server, inv mcptools.Invoker, held *sessionHold
 	})
 }
 
-// sessionHost returns the host an existing session is connected to.
+// sessionHost returns the host an existing session is connected to, without
+// its port: the allowlist ignores ports, and "host:port" mangles IPv6.
 func sessionHost(ctx context.Context, inv mcptools.Invoker, id string) (string, error) {
 	res, err := inv.Do(ctx, "GET", "/api/v1/sessions", nil, nil)
 	if err != nil {
@@ -206,7 +207,6 @@ func sessionHost(ctx context.Context, inv mcptools.Invoker, id string) (string, 
 		Sessions []struct {
 			ID   string `json:"id"`
 			Host string `json:"host"`
-			Port int    `json:"port"`
 		} `json:"sessions"`
 	}
 	if !res.OK() || json.Unmarshal(res.Body, &out) != nil {
@@ -214,7 +214,7 @@ func sessionHost(ctx context.Context, inv mcptools.Invoker, id string) (string, 
 	}
 	for _, s := range out.Sessions {
 		if s.ID == id {
-			return fmt.Sprintf("%s:%d", s.Host, s.Port), nil
+			return s.Host, nil
 		}
 	}
 	return "", fmt.Errorf("session %q is not in the session list", id)
