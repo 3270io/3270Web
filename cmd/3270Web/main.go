@@ -1213,6 +1213,7 @@ func (app *App) cleanupSession(s *session.Session) {
 	app.chaosEngines.stopSync(s.ID)
 	app.chaosEngines.delete(s.ID)
 	app.chaosEngines.deleteLoadedRun(s.ID)
+	app.chaosEngines.deleteScreenHints(s.ID)
 	app.chaosEngines.clearRemoved(s.ID)
 	if app.profiles != nil {
 		app.profiles.delete(s.ID)

@@ -283,6 +283,12 @@ func (s *chaosEngineStore) upsertScreenHint(sessionID, screenHash string, hint c
 	return cloneChaosScreenHintsMap(s.screenHints[sessionID])
 }
 
+func (s *chaosEngineStore) deleteScreenHints(sessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.screenHints, sessionID)
+}
+
 // getLoadedRun returns a clone of the session's loaded run, made under the
 // store lock. Handing back the shared pointer instead (as this used to)
 // let callers range over/marshal MindMap.Areas/BusinessFunctions outside
