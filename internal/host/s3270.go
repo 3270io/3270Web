@@ -47,6 +47,9 @@ type S3270 struct {
 	// dropped the session and the terminal quietly dialled again in between,
 	// which nothing else reports: the action itself succeeds.
 	connectCount atomic.Int64
+	// stopped is set by Stop and cleared by Start, under mu. A stopped
+	// session belongs to nobody, so a failed command must not respawn it.
+	stopped bool
 }
 
 const (
@@ -103,7 +106,22 @@ func NewS3270(execPath string, args ...string) *S3270 {
 func (h *S3270) Start() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.stopped = false
+	return h.startLocked()
+}
 
+// restart is withRetry's reconnect: unlike Start it leaves a stopped host
+// stopped.
+func (h *S3270) restart() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return errors.New("host stopped")
+	}
+	return h.startLocked()
+}
+
+func (h *S3270) startLocked() error {
 	// Clean up any stale process state before starting a new subprocess.
 	h.stopLocked()
 	h.connectStart = time.Now()
@@ -258,6 +276,7 @@ func (h *S3270) configureSessionLocked() {
 func (h *S3270) Stop() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.stopped = true
 	return h.stopLocked()
 }
 
@@ -539,8 +558,7 @@ func (h *S3270) withRetry(op func() error) error {
 			return err
 		}
 		if !h.IsConnected() || isConnectionError(err) {
-			_ = h.Stop()
-			if restartErr := h.Start(); restartErr == nil {
+			if restartErr := h.restart(); restartErr == nil {
 				return op()
 			}
 		}

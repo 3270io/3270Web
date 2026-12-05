@@ -285,3 +285,29 @@ func TestStartAcceptsAnUnformattedFirstScreen(t *testing.T) {
 		t.Error("Start succeeded without keeping the subprocess")
 	}
 }
+
+// A stopped host belongs to nobody. A command that reaches it afterwards — the
+// screen stream still polling a removed session — must fail rather than spawn
+// a fresh s3270 that nothing will ever stop. An explicit Start still works.
+func TestStoppedHostDoesNotRestartItself(t *testing.T) {
+	h, _ := startFakeS3270(t, "polite")
+	if err := h.Stop(); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+
+	if err := h.UpdateScreen(); err == nil {
+		t.Error("UpdateScreen succeeded on a stopped host")
+	}
+	if h.cmd != nil {
+		_ = h.Stop()
+		t.Fatal("a command on a stopped host spawned a new subprocess")
+	}
+
+	if err := h.Start(); err != nil {
+		t.Fatalf("explicit Start after Stop: %v", err)
+	}
+	defer func() { _ = h.Stop() }()
+	if h.cmd == nil {
+		t.Error("explicit Start did not bring the host back")
+	}
+}
