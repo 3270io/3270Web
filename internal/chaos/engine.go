@@ -339,7 +339,7 @@ func New(h host.Host, cfg Config) *Engine {
 		defaultHintTx:     defaultTx,
 		defaultHintData:   defaultData,
 		hintKeyMappings:   hintKeyMappings,
-		screenHints:       cloneScreenHints(cfg.ScreenHints),
+		screenHints:       CloneScreenHints(cfg.ScreenHints, normalizeChaosKeyName),
 		blacklistedKeys:   normalizeChaosKeySet(cfg.KeyBlacklist),
 	}
 }
@@ -420,7 +420,7 @@ func (e *Engine) SetScreenHints(hints map[string]ScreenHint) {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.screenHints = cloneScreenHints(hints)
+	e.screenHints = CloneScreenHints(hints, normalizeChaosKeyName)
 }
 
 // SetKeyBlacklist replaces the configured AID-key blacklist. Safe to call
@@ -482,7 +482,7 @@ func (e *Engine) SetScreenHint(hash string, hint ScreenHint) {
 	if e.screenHints == nil {
 		e.screenHints = make(map[string]ScreenHint)
 	}
-	clean := sanitizeScreenHint(hint)
+	clean := SanitizeScreenHint(hint, normalizeChaosKeyName)
 	if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
 		delete(e.screenHints, key)
 		return
@@ -497,7 +497,7 @@ func (e *Engine) ScreenHints() map[string]ScreenHint {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	return cloneScreenHints(e.screenHints)
+	return CloneScreenHints(e.screenHints, normalizeChaosKeyName)
 }
 
 // Start begins chaos exploration in a background goroutine.
@@ -1666,7 +1666,7 @@ func (e *Engine) snapshotScreenHintLocked(hash string) *ScreenHint {
 	if !ok {
 		return nil
 	}
-	clone := sanitizeScreenHint(h)
+	clone := SanitizeScreenHint(h, normalizeChaosKeyName)
 	return &clone
 }
 
@@ -1699,7 +1699,7 @@ func mergeScreenHints(base, override *ScreenHint) *ScreenHint {
 			}
 		}
 	}
-	clean := sanitizeScreenHint(merged)
+	clean := SanitizeScreenHint(merged, normalizeChaosKeyName)
 	if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
 		return nil
 	}
@@ -2413,7 +2413,9 @@ func normalizeChaosKeyName(key string) string {
 	return trimmed
 }
 
-func cloneScreenHints(in map[string]ScreenHint) map[string]ScreenHint {
+// CloneScreenHints returns a sanitized copy of in, dropping empty keys and
+// hints. normalizeKey maps a key name to the form kept; "" drops it.
+func CloneScreenHints(in map[string]ScreenHint, normalizeKey func(string) string) map[string]ScreenHint {
 	if len(in) == 0 {
 		return nil
 	}
@@ -2423,7 +2425,7 @@ func cloneScreenHints(in map[string]ScreenHint) map[string]ScreenHint {
 		if key == "" {
 			continue
 		}
-		clean := sanitizeScreenHint(hint)
+		clean := SanitizeScreenHint(hint, normalizeKey)
 		if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
 			continue
 		}
@@ -2435,7 +2437,9 @@ func cloneScreenHints(in map[string]ScreenHint) map[string]ScreenHint {
 	return out
 }
 
-func sanitizeScreenHint(h ScreenHint) ScreenHint {
+// SanitizeScreenHint trims and de-duplicates a hint, normalizing its key names
+// with normalizeKey; a key it maps to "" is dropped.
+func SanitizeScreenHint(h ScreenHint, normalizeKey func(string) string) ScreenHint {
 	knownData := make([]string, 0, len(h.KnownData))
 	seenData := make(map[string]bool)
 	for _, raw := range h.KnownData {
@@ -2449,7 +2453,7 @@ func sanitizeScreenHint(h ScreenHint) ScreenHint {
 	knownKeys := make([]string, 0, len(h.KnownKeys))
 	seenKeys := make(map[string]bool)
 	for _, raw := range h.KnownKeys {
-		k := normalizeChaosKeyName(raw)
+		k := normalizeKey(raw)
 		if k == "" || seenKeys[k] {
 			continue
 		}
@@ -2459,7 +2463,7 @@ func sanitizeScreenHint(h ScreenHint) ScreenHint {
 	blockedKeys := make([]string, 0, len(h.BlockedKeys))
 	seenBlockedKeys := make(map[string]bool)
 	for _, raw := range h.BlockedKeys {
-		k := normalizeChaosKeyName(raw)
+		k := normalizeKey(raw)
 		if k == "" || seenBlockedKeys[k] {
 			continue
 		}
@@ -2469,7 +2473,7 @@ func sanitizeScreenHint(h ScreenHint) ScreenHint {
 	assignments := make(map[string]string)
 	for rawLabel, rawKey := range h.KeyAssignments {
 		label := strings.TrimSpace(rawLabel)
-		key := normalizeChaosKeyName(rawKey)
+		key := normalizeKey(rawKey)
 		if label == "" || key == "" {
 			continue
 		}
