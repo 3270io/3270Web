@@ -124,12 +124,10 @@ type App struct {
 	// they belong to an owner, so the store is opened per data scope in
 	// userdata.go rather than once for the instance.
 	copilotAuthStore *copilot.Store
-	// tasks holds the Guided Business Task catalogue; taskRunStore holds the
-	// in-flight run per session. See tasks.go.
-	tasks         *task.Store
-	taskStoreOnce sync.Once
-	taskRunStore  *taskRunStore
-	taskRunsOnce  sync.Once
+	// taskRunStore holds the in-flight Guided Business Task run per session.
+	// See tasks.go.
+	taskRunStore *taskRunStore
+	taskRunsOnce sync.Once
 	// extensionTaskList holds tasks contributed by installed extensions,
 	// which are read-only and live outside the store's file.
 	extensionTaskList  []task.Task
