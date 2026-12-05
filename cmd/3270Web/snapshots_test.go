@@ -220,3 +220,26 @@ func TestSnapshotOnDisconnectedSessionIs409(t *testing.T) {
 		t.Fatalf("status = %d, want 409 (body %s)", w.Code, w.Body.String())
 	}
 }
+
+// A snapshot is read by the assistant, which never sees a card number on the
+// live screen. Taking a snapshot of that screen must not hand it over.
+func TestSnapshotMasksCardNumbers(t *testing.T) {
+	_, r, sess, mock, token := snapshotTestApp(t)
+	base := "/api/v1/sessions/" + sess.ID
+
+	if err := mock.WriteStringAt(0, 0, "CARD 4111111111111111"); err != nil {
+		t.Fatalf("seed screen: %v", err)
+	}
+	if w := doToken(t, r, http.MethodPost, base+"/snapshots", token, `{"name":"card"}`); w.Code != http.StatusCreated {
+		t.Fatalf("take snapshot: status = %d (body %s)", w.Code, w.Body.String())
+	}
+	for _, w := range []*httptest.ResponseRecorder{
+		doToken(t, r, http.MethodGet, base+"/snapshots?name=card", token, ""),
+		doToken(t, r, http.MethodGet, base+"/snapshots", token, ""),
+		doToken(t, r, http.MethodPost, base+"/snapshots/diff", token, `{"left":"card","right":"card"}`),
+	} {
+		if strings.Contains(w.Body.String(), "4111111111111111") {
+			t.Errorf("snapshot response carries the card number: %s", w.Body.String())
+		}
+	}
+}

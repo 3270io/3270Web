@@ -143,9 +143,39 @@ func signInThroughTheProvider(t *testing.T, app *App, r *gin.Engine, idp *flowID
 	}
 
 	back := httptest.NewRecorder()
-	r.ServeHTTP(back, httptest.NewRequest(http.MethodGet,
-		ssoCallbackPath+"?state="+url.QueryEscape(state)+"&code=any-code", nil))
+	callback := httptest.NewRequest(http.MethodGet,
+		ssoCallbackPath+"?state="+url.QueryEscape(state)+"&code=any-code", nil)
+	for _, cookie := range start.Result().Cookies() {
+		callback.AddCookie(cookie)
+	}
+	r.ServeHTTP(back, callback)
 	return back
+}
+
+// A callback is only honoured in the browser that started the sign-in. The
+// state in a callback link someone else minted, by signing in at the provider
+// as themselves, must not sign in whoever follows it.
+func TestACallbackFromAnotherBrowserIsRefused(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	idp := newFlowIDP(t)
+	idp.claims = map[string]any{"sub": "attacker", "preferred_username": "mallory"}
+	_, r := newFlowApp(t, idp, nil)
+
+	start := httptest.NewRecorder()
+	r.ServeHTTP(start, httptest.NewRequest(http.MethodGet, ssoStartPath, nil))
+	authorize, err := url.Parse(start.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	idp.nonce = authorize.Query().Get("nonce")
+
+	// The victim's browser: no state cookie from that start.
+	back := httptest.NewRecorder()
+	r.ServeHTTP(back, httptest.NewRequest(http.MethodGet,
+		ssoCallbackPath+"?state="+url.QueryEscape(authorize.Query().Get("state"))+"&code=any-code", nil))
+	if cookie := authCookieFrom(back); cookie != "" {
+		t.Fatal("a callback without the starting browser's state cookie signed somebody in")
+	}
 }
 
 func TestSignInThroughAProviderCreatesAndKeepsOneAccount(t *testing.T) {

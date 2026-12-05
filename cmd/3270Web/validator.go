@@ -95,7 +95,18 @@ func isValidHostname(hostname string) bool {
 			return false
 		}
 	}
-	return true
+	// "127.1", "2130706433" and "0x7f.0.0.1" are not names: the resolver s3270
+	// uses reads them as IPv4 addresses, which net.ParseIP above does not, so
+	// they would skip the restricted-address check. No real TLD is numeric.
+	return !isNumericLabel(labels[len(labels)-1])
+}
+
+func isNumericLabel(label string) bool {
+	digits := "0123456789"
+	if len(label) > 2 && (label[:2] == "0x" || label[:2] == "0X") {
+		label, digits = label[2:], "0123456789abcdefABCDEF"
+	}
+	return strings.Trim(label, digits) == ""
 }
 
 func isValidDomainLabel(label string) bool {

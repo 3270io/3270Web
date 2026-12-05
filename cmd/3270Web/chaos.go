@@ -1084,7 +1084,13 @@ func (app *App) ChaosExportHandler(c *gin.Context) {
 	var data []byte
 	var err error
 	exportSuccessBalance := app.chaosExportSuccessBalanceSetting()
-	if eng, ok := app.chaosEngines.get(s.ID); ok {
+	// The live export keeps what was typed into hidden fields, which is what
+	// the operator's download is for. An assistant tool asks for ?masked=true
+	// and gets the saved-run form instead, where a password is a parameter.
+	masked := c.Query("masked") == "true"
+	if eng, ok := app.chaosEngines.get(s.ID); ok && masked {
+		data, err = chaos.ExportWorkflowFromSavedRun(eng.Snapshot(""), targetHost, targetPort, exportSuccessBalance)
+	} else if ok {
 		data, err = eng.ExportWorkflowWithSuccessBalance(targetHost, targetPort, exportSuccessBalance)
 	} else if run, ok := app.sessionChaosRun(s); ok {
 		data, err = chaos.ExportWorkflowFromSavedRun(run, targetHost, targetPort, exportSuccessBalance)

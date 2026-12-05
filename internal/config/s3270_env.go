@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/jnnngs/3270Web/internal/chaos"
 )
 
 type S3270OptionKind int
@@ -409,8 +411,12 @@ func EnsureDotEnv(path string) error {
 	}
 
 	content := buildDotEnvContent()
-	return os.WriteFile(path, []byte(content), 0644)
+	return chaos.WriteFileAtomic(path, []byte(content), dotEnvMode)
 }
+
+// dotEnvMode keeps .env to its owner: it holds the API token, the TLS key
+// password and proxy credentials.
+const dotEnvMode = 0o600
 
 // UpsertDotEnvValue writes or updates a key=value pair in a .env file.
 func UpsertDotEnvValue(path, key, value string) error {
@@ -423,11 +429,15 @@ func UpsertDotEnvValue(path, key, value string) error {
 			if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 				return err
 			}
-			return os.WriteFile(path, []byte(key+"="+value+"\n"), 0644)
+			return chaos.WriteFileAtomic(path, []byte(key+"="+value+"\n"), dotEnvMode)
 		}
 		return err
 	}
 
+	// A rename replaces a symlink rather than writing through it.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -470,7 +480,9 @@ func UpsertDotEnvValue(path, key, value string) error {
 	if !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}
-	return os.WriteFile(path, []byte(content), 0644)
+	// Written whole and renamed into place: a crash mid-write used to leave a
+	// truncated .env, and with it every setting.
+	return chaos.WriteFileAtomic(path, []byte(content), dotEnvMode)
 }
 
 // ReadDotEnv reads key=value pairs from a .env file.

@@ -46,6 +46,13 @@ Three values are accepted: `none` (the default), `local`, and `oidc` for
 error rather than quietly running without authentication — a setting that looks
 like protection but is not would be worse than none at all.
 
+With `none`, a request that reaches 3270Web over loopback must name a local
+host (`localhost`, `127.0.0.1`, `[::1]`, `0.0.0.0` or this machine's own name)
+and is otherwise refused with `421`. That stops a web page from re-pointing its
+own domain at `127.0.0.1` (DNS rebinding) and driving the terminal as you. The check is
+skipped when `TRUST_PROXY_HEADERS=true`, because a reverse proxy on the same
+machine connects over loopback carrying the public name.
+
 ## First start
 
 Start with `AUTH_MODE=local` and no accounts, and 3270Web waits in setup mode:
@@ -462,8 +469,10 @@ needed.
 Sessions live in memory, so restarting the server signs everyone out.
 
 A refused sign-in keeps the username in the form. After five failed attempts
-for the same account or from the same address, further attempts are locked out
-for a period that doubles with each failure, up to 15 minutes. The sign-in
+for the same account from one address, or for any accounts from one address,
+further attempts from that address are locked out for a period that doubles
+with each failure, up to 15 minutes. The account itself stays available from
+everywhere else, so nobody can lock a known account out by failing on it. The sign-in
 page says how long ("Try again in 2 minutes."), and the response carries a
 `Retry-After` header.
 

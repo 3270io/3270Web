@@ -37,11 +37,11 @@ const (
 
 // loginLimiter throttles failed logins per key.
 //
-// Two keys are checked for every attempt: the username and the client
-// address. Username alone lets one attacker lock out a known account by
-// failing on purpose; address alone lets a distributed attacker spread guesses
-// across a single account. Requiring both to be clear covers each gap with the
-// other, and only failures count, so ordinary use never accumulates.
+// Two keys are checked for every attempt: the username at the client address,
+// and the client address. A username counted across every address let one
+// attacker lock out a known account by failing on purpose, so it is not; the
+// price is that a distributed attacker gets the free allowance once per
+// address. Only failures stay counted, so ordinary use never accumulates.
 type loginLimiter struct {
 	mu      sync.Mutex
 	buckets map[string]*loginBucket
@@ -65,7 +65,25 @@ func newLoginLimiter() *loginLimiter {
 func (l *loginLimiter) Allow(keys ...string) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	return l.allowLocked(keys)
+}
 
+// Attempt counts an attempt as a failure if it is allowed, in one step.
+//
+// Allow then RecordFailure leaves the slow password check between the two,
+// so N guesses sent at once all passed Allow before the first was recorded.
+// Counting up front closes that; a successful login refunds it with Reset.
+func (l *loginLimiter) Attempt(keys ...string) (bool, time.Duration) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if ok, retryIn := l.allowLocked(keys); !ok {
+		return false, retryIn
+	}
+	l.recordFailureLocked(keys)
+	return true, 0
+}
+
+func (l *loginLimiter) allowLocked(keys []string) (bool, time.Duration) {
 	now := l.now()
 	var longest time.Duration
 	for _, key := range keys {
@@ -91,7 +109,10 @@ func (l *loginLimiter) Allow(keys ...string) (bool, time.Duration) {
 func (l *loginLimiter) RecordFailure(keys ...string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.recordFailureLocked(keys)
+}
 
+func (l *loginLimiter) recordFailureLocked(keys []string) {
 	now := l.now()
 	l.pruneLocked(now)
 
@@ -154,12 +175,20 @@ func (l *loginLimiter) pruneLocked(now time.Time) {
 // who presented the same empty half. One attacker repeatedly submitting an
 // empty username (or arriving with no resolvable address) could then exhaust
 // that shared bucket and lock out every other caller landing in it.
+//
+// The username bucket is per address too. Counted across every address, it
+// let anyone keep a known account locked by failing on it once whenever the
+// lock ran out; the address bucket still limits each source as a whole.
 func loginLimitKeys(username, clientIP string) []string {
 	var keys []string
+	ip := strings.TrimSpace(clientIP)
 	if u := normaliseUsernameKey(username); u != "" {
+		if ip != "" {
+			u += "@" + ip
+		}
 		keys = append(keys, "user:"+u)
 	}
-	if ip := strings.TrimSpace(clientIP); ip != "" {
+	if ip != "" {
 		keys = append(keys, "ip:"+ip)
 	}
 	return keys

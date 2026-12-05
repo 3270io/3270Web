@@ -1275,3 +1275,26 @@ func TestFallbackKeyListIsShared(t *testing.T) {
 		t.Fatalf("CandidateKeys(nil) = %s", got)
 	}
 }
+
+// The assistant's chaos_export_workflow exports a live run through its
+// snapshot, so the password typed during the run becomes a parameter rather
+// than travelling to the model. The live export itself keeps it: that is the
+// operator's download.
+func TestLiveExportThroughSnapshotDropsThePassword(t *testing.T) {
+	app := newFakeApp()
+	e, _ := runFakeApp(t, app, fakeAppConfig(80))
+	if app.lastPassword == "" {
+		t.Fatal("the run never signed on")
+	}
+	live, err := e.ExportWorkflowWithSuccessBalance("h", 23, 0)
+	if err != nil || !strings.Contains(string(live), app.lastPassword) {
+		t.Fatalf("the live export should carry the password the run used (err %v)", err)
+	}
+	masked, err := ExportWorkflowFromSavedRun(e.Snapshot(""), "h", 23, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(masked), app.lastPassword) {
+		t.Error("the export for a tool carries the password")
+	}
+}

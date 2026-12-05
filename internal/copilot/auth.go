@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/jnnngs/3270Web/internal/aipolicy"
+	"github.com/jnnngs/3270Web/internal/chaos"
 )
 
 // Default identification headers — these match the VS Code Copilot Chat
@@ -559,7 +560,9 @@ func (m *AuthManager) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(m.path, data, 0o600)
+	// Atomic: a truncated file reads back as no sign-in, and the next save
+	// would then write that over the stored token.
+	return chaos.WriteFileAtomic(m.path, data, 0o600)
 }
 
 // truncate shortens s to at most n runes (not bytes), appending an ellipsis.

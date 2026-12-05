@@ -327,6 +327,7 @@ func buildRouter(app *App) (*gin.Engine, error) {
 	}
 	r.Use(MaxBodySizeMiddleware(maxRequestBodyBytes))
 	r.Use(SecurityHeadersMiddleware())
+	r.Use(app.LoopbackHostCheck())
 	r.Use(OriginRefererCheckMiddleware())
 	// Resolve the caller before any handler runs, so every request has exactly
 	// one answer to "who is this", then refuse anonymous callers when the mode

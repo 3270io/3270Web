@@ -34,6 +34,16 @@ func (app *App) ChaosReportHandler(c *gin.Context) {
 	})
 
 	screenHints := app.chaosEngines.getScreenHints(s.ID)
+	// Known data is where sign-on credentials are usually supplied. The copy
+	// is this request's own, so an assistant tool's report can mask it here.
+	if c.Query("masked") == "true" {
+		for key, hint := range screenHints {
+			if n := len(hint.KnownData); n > 0 {
+				hint.KnownData = []string{fmt.Sprintf("%d value(s) withheld", n)}
+				screenHints[key] = hint
+			}
+		}
+	}
 	var run *chaos.SavedRun
 	ctx := chaosReportContext{ScreenHints: screenHints}
 	if !app.chaosEngines.isRemoved(s.ID) {

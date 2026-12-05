@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jnnngs/3270Web/internal/chaos"
 )
 
 // ProviderConfig is one provider's saved settings for one browser identity.
@@ -326,5 +328,7 @@ func (e *identitySettings) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(e.path, data, 0o600)
+	// Atomic: a truncated file reads back as empty settings, and the next save
+	// would then write the empty settings over every stored key.
+	return chaos.WriteFileAtomic(e.path, data, 0o600)
 }

@@ -502,3 +502,22 @@ func TestChaosBusinessFunctionRoundTripKeepsEachOccurrence(t *testing.T) {
 	}
 	t.Fatal("function not stored")
 }
+
+// The assistant reads discovered screens through these previews. A card number
+// in one must reach it as the same token get_screen would give it.
+func TestChaosScreenPreviewsMaskCardNumbers(t *testing.T) {
+	app, r, sessID := setupChaosBusinessTestApp(t)
+	run := seedBusinessSavedRun(t, app, sessID)
+	run.MindMap.Areas["menu"].PreviewText = "MAIN MENU\nCARD 4111111111111111"
+	r.GET("/copilot/known-screen", app.KnownScreenHandler)
+
+	for _, path := range []string{"/chaos/screens", "/copilot/known-screen?hash=menu"} {
+		w := chaosRequest(r, http.MethodGet, path, nil, sessID)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body = %s", path, w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "4111111111111111") {
+			t.Errorf("%s returned the card number: %s", path, w.Body.String())
+		}
+	}
+}

@@ -174,7 +174,11 @@ func (app *App) captureSnapshot(s *session.Session) (*host.Snapshot, int, error)
 	if err != nil {
 		return nil, http.StatusBadGateway, err
 	}
-	return snap, http.StatusOK, nil
+	// Snapshots are read by the assistant and the API, which get_screen
+	// already masks for; a snapshot must not be the way around that.
+	masked := *snap
+	masked.Text = s.SensitiveTokenizer().Mask(snap.Text)
+	return &masked, http.StatusOK, nil
 }
 
 // writeTakeSnapshot freezes the screen and keeps it under a name.
