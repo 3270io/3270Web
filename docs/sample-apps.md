@@ -14,7 +14,13 @@ mainframe to point at.
 The line-up in under a minute — the connect-page picker, the Pet Store,
 and Snake on a second tab:
 
-![type:video](videos/howto-sample-apps.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-sample-apps.jpg"
+         aria-label="A tour of the eight bundled sample hosts">
+    <source src="/videos/howto-sample-apps.webm" type="video/webm">
+    <a href="/videos/howto-sample-apps.webm">Download the video</a>.
+  </video>
+</figure>
 
 A sample app is a listener this process opens on your behalf, on loopback
 only. On a shared instance the headless API will not start one unless

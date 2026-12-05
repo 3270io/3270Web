@@ -107,3 +107,19 @@ permission. Nothing here is offered as an endorsement. The x3270 authors have no
 involvement in 3270Web and have not reviewed, approved or promoted it. Naming them
 above is a statement of what this software uses, which the licence requires, and
 our thanks for it.
+
+## Fonts
+
+All three are licensed under the SIL Open Font License 1.1, which permits
+bundling and redistribution provided the licence travels with the font. Each
+licence text sits beside the font files.
+
+| Font | Where | Licence text |
+|---|---|---|
+| **IBM 3270** (3270font, by Ricardo Banffy and contributors) — <https://github.com/rbanffy/3270font> | The terminal: `web/static/fonts/`. The documentation site: `docs/assets/fonts/3270-Regular.woff2` | `web/static/fonts/LICENSE.txt`, `docs/assets/fonts/3270-LICENSE.txt` |
+| **Inter** (The Inter Project Authors) — <https://github.com/rsms/inter> | The documentation site: `docs/assets/fonts/inter-latin.woff2` | `docs/assets/fonts/Inter-OFL.txt` |
+| **JetBrains Mono** (The JetBrains Mono Project Authors) — <https://github.com/JetBrains/JetBrainsMono> | The documentation site: `docs/assets/fonts/jetbrains-mono-latin.woff2` | `docs/assets/fonts/JetBrainsMono-OFL.txt` |
+
+The fonts are used unmodified. Inter and JetBrains Mono are the latin subsets
+Google Fonts serves; they are self-hosted so the documentation makes no
+third-party request.

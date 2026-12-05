@@ -15,7 +15,13 @@ be entitled to type one.
 
 Several hosts at once, each in its own tab:
 
-![type:video](videos/howto-sessions.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-sessions.jpg"
+         aria-label="How to run several host sessions at once">
+    <source src="/videos/howto-sessions.webm" type="video/webm">
+    <a href="/videos/howto-sessions.webm">Download the video</a>.
+  </video>
+</figure>
 
 So what an account meets depends on what it was given:
 

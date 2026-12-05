@@ -9,7 +9,8 @@ import (
 )
 
 // The version is decided in one place — appVersion in main.go — and repeated
-// in two documentation files that no compiler ever reads. They had already
+// in documentation that no compiler ever reads. (The docs home page used to
+// carry it too; it no longer names a version at all, which cannot drift.) They had already
 // drifted: the docs site advertised 1.8.6 while every binary and container
 // reported 0.4.0, so an operator comparing what they were running against what
 // the documentation described had no way to tell which was wrong.
@@ -28,12 +29,6 @@ func TestVersionStringsAgree(t *testing.T) {
 			name:    "mkdocs.yml extra.version",
 			path:    "../../mkdocs.yml",
 			pattern: regexp.MustCompile(`(?m)^\s+version:\s*(\S+)\s*$`),
-		},
-		{
-			name: "the version chip on the docs home page",
-			path: "../../docs/index.md",
-			// <span class="chip accent">… Open source · v0.4.0</span>
-			pattern: regexp.MustCompile(`Open source · v(\S+?)<`),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

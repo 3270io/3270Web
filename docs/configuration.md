@@ -14,7 +14,13 @@ This page explains connection setup and the full Settings modal from a user pers
 
 A first connection, end to end, in half a minute:
 
-![type:video](videos/howto-connect.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-connect.jpg"
+         aria-label="How to connect to a host, including the bundled sample apps">
+    <source src="/videos/howto-connect.webm" type="video/webm">
+    <a href="/videos/howto-connect.webm">Download the video</a>.
+  </video>
+</figure>
 
 You can connect to:
 

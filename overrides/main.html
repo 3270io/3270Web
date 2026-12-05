@@ -156,7 +156,9 @@
           "url": {{ base | tojson }},
           "applicationCategory": "DeveloperApplication",
           "description": {{ config.site_description | tojson }},
-          "license": "https://www.gnu.org/licenses/agpl-3.0.html",
+          {#- The one per-repo fact in this file, keyed off the site name so the
+              two copies stay byte-identical. -#}
+          "license": {{ ("https://www.gnu.org/licenses/agpl-3.0.html" if config.site_name == "3270Web" else "https://opensource.org/licenses/MIT") | tojson }},
           "codeRepository": {{ config.repo_url | tojson }},
           "softwareVersion": {{ (config.extra.version | string) | tojson }},
           "publisher": { "@id": "https://3270.io/#organization" },
@@ -182,8 +184,9 @@
 {#
   The product mark above the home page hero.
 
-  It belongs in index.md, but it cannot live there. The `mkdocs-video` plugin
-  re-serialises every page's content through lxml's HTML parser, which
+  It began in index.md and moved here because the `mkdocs-video` plugin (since
+  removed from both sites) re-serialised every page's content through lxml's
+  HTML parser, which
   lowercases tag and attribute names — `viewBox` becomes `viewbox`,
   `linearGradient` becomes `lineargradient`, `feDropShadow` becomes
   `fedropshadow` — and an inline SVG does not survive that. A plain <img>

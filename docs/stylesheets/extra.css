@@ -1,36 +1,58 @@
-﻿/* Shared 3270 suite docs refinements */
+﻿/* ==========================================================================
+   3270Web documentation — supplementary styles
 
-/* Home page hero intro */
-.md-typeset .home-hero p:first-of-type {
-  font-size: 1.15rem;
-  line-height: 1.7;
-  color: var(--md-default-fg-color--light);
-}
+   Layers on 3270-theme.css, which owns colour, type and every shared
+   component. Only what is particular to this site belongs here.
+   ========================================================================== */
 
-/* Feature cards — tighten icon spacing */
-.md-typeset .grid.cards > ul > li,
-.md-typeset .grid.cards > ol > li {
-  border-top: 3px solid var(--md-accent-fg-color);
-}
-:root {
-  --md-primary-fg-color: #0f766e;
-  --md-accent-fg-color: #06b6d4;
-}
+/* --- Demonstration videos ---------------------------------------------------
+   Plain <video> elements rather than an embed plugin, so each carries a
+   poster frame and `preload="none"`: no blank first frame, and no megabytes
+   pulled before the reader presses play. The aspect ratio is reserved up
+   front so the page does not jump when the poster arrives. */
 
-.md-header__title {
-  font-weight: 600;
+.md-typeset figure.demo-video {
+  margin: 1.4em 0;
+  width: 100%;
 }
 
-.md-typeset h1,
-.md-typeset h2,
-.md-typeset h3 {
-  letter-spacing: -0.01em;
+.md-typeset figure.demo-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+  background: #03110d;
 }
 
-.md-typeset img {
-  border-radius: 10px;
-  border: 1px solid var(--md-default-fg-color--lightest);
+.md-typeset figure.demo-video figcaption {
+  margin-top: 0.6em;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-align: left;
 }
+
+/* --- Home page ------------------------------------------------------------- */
+
+/* One quiet line of fact under the hero, in place of a row of metric tiles. */
+.md-typeset .hero-facts {
+  max-width: 60ch;
+  margin: 1.6rem 0 0;
+  font-size: 0.74rem;
+  color: var(--text-3);
+}
+
+/* Four cards read as two pairs; auto-fit would leave three and an orphan. */
+.md-typeset .grid.cards.two {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+
+/* --- Medal figure -----------------------------------------------------------
+   A wide comparison graphic: it scrolls sideways on a phone rather than
+   shrinking to an unreadable strip. */
 
 .md-typeset .doc-medal-wrap {
   overflow-x: auto;
