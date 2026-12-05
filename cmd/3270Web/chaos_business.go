@@ -127,7 +127,7 @@ func (app *App) ChaosScreensListHandler(c *gin.Context) {
 			entry["keyPresses"] = keys
 		}
 		if includePreviews && area.PreviewText != "" {
-			entry["previewText"] = truncatePreviewLines(area.PreviewText, chaosScreensPreviewMaxLines)
+			entry["previewText"] = s.SensitiveTokenizer().Mask(truncatePreviewLines(area.PreviewText, chaosScreensPreviewMaxLines))
 		}
 		screens = append(screens, entry)
 	}

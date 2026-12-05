@@ -417,5 +417,11 @@ func (app *App) KnownScreenHandler(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "no discovered screen has that hash; chaos_list_screens lists the ones there are"})
 		return
 	}
-	c.JSON(http.StatusOK, knownScreenDetail(mm, hash, area))
+	detail := knownScreenDetail(mm, hash, area)
+	// Hidden fields are starred above; card numbers and the like in the
+	// screen's ordinary text get the same tokens get_screen gives them.
+	if preview, ok := detail["preview"].(string); ok {
+		detail["preview"] = s.SensitiveTokenizer().Mask(preview)
+	}
+	c.JSON(http.StatusOK, detail)
 }
