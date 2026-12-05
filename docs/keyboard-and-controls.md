@@ -581,19 +581,22 @@ with `PF1`–`PF24`, `PA1`–`PA3`, Home, EraseEOF and Insert, scrolling
 sideways: a phone cannot show two dozen function keys at a size anyone can
 hit, and shrinking them until it can is how a keypad stops working.
 
-The bar rides above the software keyboard rather than hiding behind it, which
-matters because the keyboard opens exactly when a field is focused — the
-moment the AID keys are needed.
-
 Pressing a key here is the same as pressing it on a physical keyboard: the
 field keeps focus, what was typed into it is still there, and the key goes
 through the same path.
+
+**The device keyboard stays out of the way.** The bar and the on-screen
+keyboard are the way to drive the terminal on a touch device, so pressing one
+does not open the device's own keyboard — the caret still moves to the right
+field, but nothing slides up over the screen. Tap a field yourself and the
+device keyboard opens as usual. If you are typing on it and press Enter on the
+bar, it stays open, and the bar rides above it rather than hiding behind it.
 
 **Tap to place the cursor.** A tap on the protected part of the screen puts
 the cursor on that cell. "Position the cursor beside your choice and press
 Enter" is a whole genre of mainframe screen, and with a keyboard it is an
 arrow key — with a finger it had no answer at all. A tap on an input field is
-still the browser's, which is what opens the software keyboard for typing.
+still the browser's, which is what opens the device keyboard for typing.
 
 **Reading an 80-column screen on a narrow display.** The screen scrolls
 sideways and pinch-zooms. It does not reflow, and it does not shrink to fit:
