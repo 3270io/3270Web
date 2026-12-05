@@ -1,0 +1,295 @@
+﻿/* ==========================================================================
+   3270Web documentation — supplementary styles
+
+   Layers on 3270-theme.css, which owns colour, type and every shared
+   component. Only what is particular to this site belongs here.
+   ========================================================================== */
+
+/* --- Demonstration videos ---------------------------------------------------
+   Plain <video> elements rather than an embed plugin, so each carries a
+   poster frame and `preload="none"`: no blank first frame, and no megabytes
+   pulled before the reader presses play. The aspect ratio is reserved up
+   front so the page does not jump when the poster arrives. */
+
+.md-typeset figure.demo-video {
+  margin: 1.4em 0;
+  width: 100%;
+}
+
+.md-typeset figure.demo-video video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+  background: #03110d;
+}
+
+.md-typeset figure.demo-video figcaption {
+  margin-top: 0.6em;
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--text-3);
+  text-align: left;
+}
+
+/* --- Home page ------------------------------------------------------------- */
+
+/* One quiet line of fact under the hero, in place of a row of metric tiles. */
+.md-typeset .hero-facts {
+  max-width: 60ch;
+  margin: 1.6rem 0 0;
+  font-size: 0.74rem;
+  color: var(--text-3);
+}
+
+/* Four cards read as two pairs; auto-fit would leave three and an orphan. */
+.md-typeset .grid.cards.two {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+}
+
+/* --- Medal figure -----------------------------------------------------------
+   A wide comparison graphic: it scrolls sideways on a phone rather than
+   shrinking to an unreadable strip. */
+
+.md-typeset .doc-medal-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.md-typeset img.doc-medal {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+@media (max-width: 768px) {
+  .md-typeset .doc-medal-wrap img.doc-medal {
+    width: 960px;
+    max-width: none;
+  }
+}
+
+/* --- Home page: the agent stage ---------------------------------------------
+   A 3270 screen beside the agent's transcript. Every length is in em of the
+   stage's own font-size, so the screen, the transcript and the wires between
+   them scale as one drawing and the wire end points stay on their fields.
+   Sample data throughout; the figcaption says so. */
+
+.md-typeset .home-stage {
+  --tn-ink: #39e58c;
+  position: relative;
+  display: grid;
+  grid-template-columns: max-content 19em;
+  gap: 4.2em;
+  align-items: center;
+  width: max-content;
+  max-width: none;
+  margin: 2.4rem 0 0;
+  font-size: clamp(0.5rem, 1.1vw, 0.8rem);
+  text-align: left;
+}
+
+.md-typeset .home-tn {
+  position: relative;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: #020a07;
+  color: var(--tn-ink);
+  font-family: 'IBM 3270', var(--font-mono);
+  box-shadow: 0 2.4em 5em -1.8em #000, 0 0 8em -2em var(--accent);
+  overflow: hidden;
+}
+
+/* Scanlines and a vignette: the one place the page is allowed a CRT. */
+.md-typeset .home-tn::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 50% 40%, transparent 55%, rgba(0, 0, 0, 0.5)),
+    repeating-linear-gradient(0deg, transparent 0 3px, rgba(0, 0, 0, 0.16) 3px 4px);
+}
+
+.md-typeset .home-tn pre {
+  margin: 0;
+  padding: 1.3em 1.6em;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 1.3em;
+  line-height: 1.32;
+  white-space: pre;
+  overflow: visible;
+  text-shadow: 0 0 0.45em color-mix(in srgb, currentColor 55%, transparent);
+}
+
+.md-typeset .home-tn .w { color: #e9fff5; }
+.md-typeset .home-tn .y { color: #ffe27a; }
+.md-typeset .home-tn .t { color: #63e6ff; }
+.md-typeset .home-tn .b { color: #7aa2ff; }
+.md-typeset .home-tn .r { color: #ff7f8f; }
+.md-typeset .home-tn .in { background: rgba(78, 255, 176, 0.12); box-shadow: inset 0 -1px 0 var(--tn-ink); color: #e9fff5; }
+.md-typeset .home-tn .cur { background: #7dffc0; }
+
+.md-typeset .home-tn .hit {
+  border-radius: 3px;
+  outline: 1.5px solid #4effb3;
+  outline-offset: 2px;
+  background: rgba(78, 255, 176, 0.16);
+  box-shadow: 0 0 1.4em rgba(78, 255, 176, 0.5);
+}
+
+.md-typeset .home-oia {
+  display: flex;
+  gap: 1.6em;
+  padding: 0.55em 1.6em;
+  border-top: 1px solid rgba(78, 255, 176, 0.22);
+  color: #5fbf93;
+  font-size: 1.05em;
+  letter-spacing: 0.04em;
+}
+.md-typeset .home-oia b { color: #7dffc0; font-weight: 400; }
+.md-typeset .home-oia .end { margin-left: auto; }
+
+.md-typeset .home-agent {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8em;
+  padding: 0 1.2em 1.2em;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-2);
+}
+.md-typeset .home-agent p { margin: 0; font-size: 0.95em; line-height: 1.5; }
+.md-typeset .home-agent .home-agent-head {
+  margin: 0 -1.2em 0.3em;
+  padding: 0.9em 1.2em;
+  border-bottom: 1px solid var(--line);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.md-typeset .home-agent .you {
+  align-self: flex-end;
+  max-width: 92%;
+  padding: 0.7em 1em;
+  border: 1px solid var(--line-strong);
+  border-radius: 1em 1em 0.3em 1em;
+  background: var(--accent-soft);
+  color: var(--text);
+}
+.md-typeset .home-agent .tool {
+  display: flex;
+  gap: 0.7em;
+  padding: 0.5em 0.7em;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: 0.8em;
+}
+.md-typeset .home-agent .tool i { color: var(--accent); font-style: normal; }
+.md-typeset .home-agent .tool em { margin-left: auto; color: var(--text-3); font-style: normal; }
+.md-typeset .home-agent .ans { color: var(--text); }
+.md-typeset .home-agent .ans b { color: var(--accent); }
+
+.md-typeset .home-wires {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.md-typeset .home-wires path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 3 5;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.8;
+}
+
+.md-typeset .home-stage-note {
+  max-width: 70ch;
+  margin: 1.2rem 0 0;
+  font-size: 0.7rem;
+  color: var(--text-3);
+}
+
+/* The one authored moment: the question arrives, the keys are pressed, each
+   field lights as it is read, then the answer. It plays once and rests on the
+   finished state, which is also what reduced motion and no-animation get. */
+@media (prefers-reduced-motion: no-preference) {
+  .md-typeset .home-agent :is(.s1, .s2, .s3, .s4, .s5, .s6) { animation: home-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+  .md-typeset .home-agent .s1 { animation-delay: 0.4s; }
+  .md-typeset .home-agent .s2 { animation-delay: 1.3s; }
+  .md-typeset .home-agent .s3 { animation-delay: 1.9s; }
+  .md-typeset .home-agent .s4 { animation-delay: 2.7s; }
+  .md-typeset .home-agent .s5 { animation-delay: 3.5s; }
+  .md-typeset .home-agent .s6 { animation-delay: 4.4s; }
+  .md-typeset .home-tn .hit { animation: home-hit 0.7s ease-out both; }
+  .md-typeset .home-tn .h1, .md-typeset .home-wires .w1 { animation-delay: 2.7s; }
+  .md-typeset .home-tn .h2, .md-typeset .home-wires .w2 { animation-delay: 3.5s; }
+  .md-typeset .home-wires path { animation: home-wire 0.6s ease-out both; }
+}
+@keyframes home-in { from { opacity: 0; transform: translateY(0.6em); filter: blur(4px); } }
+@keyframes home-hit { from { outline-color: transparent; background: transparent; box-shadow: 0 0 0 transparent; } }
+@keyframes home-wire { from { opacity: 0; } }
+
+/* Stacked: the transcript goes under the screen and the wires step aside. */
+@media screen and (max-width: 76.1875em) {
+  .md-typeset .home-stage { grid-template-columns: minmax(0, 1fr); width: auto; gap: 1.2rem; font-size: clamp(0.3rem, 1.72vw, 0.8rem); }
+  .md-typeset .home-tn { width: max-content; max-width: 100%; }
+  .md-typeset .home-agent { font-size: max(1em, 0.78rem); max-width: 30rem; }
+  .md-typeset .home-wires { display: none; }
+}
+
+/* --- Home page: what it costs and who holds it ------------------------------ */
+
+.md-typeset .home-free {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0 2rem;
+  margin: 3.2rem 0 0;
+  padding: 1.6rem 0;
+  border-block: 1px solid var(--line-strong);
+}
+.md-typeset .home-free b {
+  display: block;
+  color: var(--accent);
+  font: 400 1.9rem/1 'IBM 3270', var(--font-mono);
+  letter-spacing: 0.02em;
+}
+.md-typeset .home-free p { max-width: 34ch; margin: 0.7rem 0 0; color: var(--text-2); }
+
+/* --- Home page: start from the task -----------------------------------------
+   Rows, not cards: six ways in, each a link and one line of what is behind it. */
+
+.md-typeset .home-paths ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 0 3rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  border-top: 1px solid var(--line-strong);
+  list-style: none;
+}
+[dir] .md-typeset .home-paths ul li {
+  margin: 0;
+  padding: 1.1rem 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+}
+.md-typeset .home-paths li > a:first-child { display: block; margin-bottom: 0.2rem; font-size: 0.92rem; color: var(--text); }
+.md-typeset .home-paths li > a:first-child:hover { color: var(--accent); }
