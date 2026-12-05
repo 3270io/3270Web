@@ -19,7 +19,7 @@ import (
 // survives a model that is in a hurry, so the cases where getting it wrong is
 // expensive are checked here instead.
 
-// hostAllowed reports whether an AI client may point a session at a hostname.
+// HostAllowed reports whether an AI client may point a session at a hostname.
 //
 // This is narrower than the deployment-wide ALLOWED_HOSTS, which the server
 // enforces on every connection path including this one. MCP_ALLOWED_HOSTS
@@ -30,7 +30,7 @@ import (
 // Checking here as well as at the server is deliberate. The refusal a model
 // can act on is one that names the tool argument it got wrong, before a
 // session has been opened or a connection attempted.
-func hostAllowed(hostname string) bool {
+func HostAllowed(hostname string) bool {
 	return hostpolicy.Allowed(os.Getenv("MCP_ALLOWED_HOSTS"), hostname)
 }
 

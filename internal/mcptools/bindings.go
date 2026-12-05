@@ -134,7 +134,7 @@ func bindings() map[string]Tool {
 				if hostname == "" {
 					return "", fmt.Errorf("hostname is required")
 				}
-				if !hostAllowed(hostname) {
+				if !HostAllowed(hostname) {
 					return "", fmt.Errorf("%s is not in MCP_ALLOWED_HOSTS", hostname)
 				}
 				res, err := c.Inv.Do(c.Ctx, http.MethodPost,

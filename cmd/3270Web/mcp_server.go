@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -103,6 +104,11 @@ func callTool(ctx context.Context, inv mcptools.Invoker, held *sessionHolder, to
 					"(for example \"sampleapp:petstore\" for the bundled pet store sample), " +
 					"or use_session to attach to one that already exists."), nil
 		}
+		// Checked before the session exists: once createSession connects, the
+		// handler's own refusal would come too late to stop it being held.
+		if hostname := stringFrom(args, "hostname"); hostname != "" && !mcptools.HostAllowed(hostname) {
+			return errorResult(fmt.Sprintf("%s is not in MCP_ALLOWED_HOSTS", hostname)), nil
+		}
 		id, err := createSession(ctx, inv, stringFrom(args, "hostname"))
 		if err != nil {
 			return errorResult(err.Error()), nil
@@ -171,16 +177,47 @@ func addSessionTools(server *mcp.Server, inv mcptools.Invoker, held *sessionHold
 		}
 		// Verify before adopting, so a typo fails here rather than on the
 		// next tool call with a confusing "session not found".
-		res, err := inv.Do(ctx, "GET", "/api/v1/sessions/"+id+"/screen.json", nil, nil)
+		res, err := inv.Do(ctx, "GET", "/api/v1/sessions/"+url.PathEscape(id)+"/screen.json", nil, nil)
 		if err != nil {
 			return errorResult(err.Error()), nil
 		}
 		if !res.OK() {
 			return errorResult(fmt.Sprintf("session %q is not usable: %s", id, strings.TrimSpace(string(res.Body)))), nil
 		}
+		// An existing session can point anywhere; MCP_ALLOWED_HOSTS fences it
+		// the same as one this server opens.
+		if host, err := sessionHost(ctx, inv, id); err != nil {
+			return errorResult(err.Error()), nil
+		} else if !mcptools.HostAllowed(host) {
+			return errorResult(fmt.Sprintf("session %q is connected to %s, which is not in MCP_ALLOWED_HOSTS", id, host)), nil
+		}
 		held.set(id)
 		return textResult("Now driving session " + id + "."), nil
 	})
+}
+
+// sessionHost returns the host an existing session is connected to.
+func sessionHost(ctx context.Context, inv mcptools.Invoker, id string) (string, error) {
+	res, err := inv.Do(ctx, "GET", "/api/v1/sessions", nil, nil)
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Sessions []struct {
+			ID   string `json:"id"`
+			Host string `json:"host"`
+			Port int    `json:"port"`
+		} `json:"sessions"`
+	}
+	if !res.OK() || json.Unmarshal(res.Body, &out) != nil {
+		return "", fmt.Errorf("could not read the session list to check session %q", id)
+	}
+	for _, s := range out.Sessions {
+		if s.ID == id {
+			return fmt.Sprintf("%s:%d", s.Host, s.Port), nil
+		}
+	}
+	return "", fmt.Errorf("session %q is not in the session list", id)
 }
 
 // createSession opens a session for connect_session when none is held.

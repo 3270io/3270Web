@@ -333,7 +333,7 @@ func (f invokerFunc) Do(ctx context.Context, method, path string, q url.Values, 
 func TestHostAllowList(t *testing.T) {
 	t.Run("unset allows everything", func(t *testing.T) {
 		t.Setenv("MCP_ALLOWED_HOSTS", "")
-		if !hostAllowed("prod.example.com:992") {
+		if !HostAllowed("prod.example.com:992") {
 			t.Error("with no allow-list configured, every host should be allowed")
 		}
 	})
@@ -347,8 +347,8 @@ func TestHostAllowList(t *testing.T) {
 			"MVS.TEST.EXAMPLE.COM",
 			"10.20.30.40:23",
 		} {
-			if !hostAllowed(allowed) {
-				t.Errorf("hostAllowed(%q) = false, want true", allowed)
+			if !HostAllowed(allowed) {
+				t.Errorf("HostAllowed(%q) = false, want true", allowed)
 			}
 		}
 		for _, refused := range []string{
@@ -356,8 +356,8 @@ func TestHostAllowList(t *testing.T) {
 			"mvs.test.example.com.evil.net",
 			"10.20.30.41",
 		} {
-			if hostAllowed(refused) {
-				t.Errorf("hostAllowed(%q) = true, want false", refused)
+			if HostAllowed(refused) {
+				t.Errorf("HostAllowed(%q) = true, want false", refused)
 			}
 		}
 	})

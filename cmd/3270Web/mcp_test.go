@@ -440,3 +440,31 @@ func TestMCPUseSessionVerifiesBeforeAdopting(t *testing.T) {
 		t.Errorf("a rejected id must not become the current session, got %q", text)
 	}
 }
+
+// MCP_ALLOWED_HOSTS has to hold before a session exists. The first
+// connect_session creates the session it then drives, so a check that ran
+// only in the tool's handler came after the connection to the refused host.
+func TestMCPAllowedHostsFenceTheFirstConnectAndUseSession(t *testing.T) {
+	t.Setenv("MCP_ALLOWED_HOSTS", "testlpar*")
+	inv := newFakeInvoker()
+	session := connectMCP(t, inv, mcptools.TierInteract)
+
+	if text, isErr := callText(t, session, "connect_session", map[string]any{"hostname": "prod:23"}); !isErr {
+		t.Fatalf("connect_session to a host outside MCP_ALLOWED_HOSTS should fail, got %q", text)
+	}
+	inv.mu.Lock()
+	for _, call := range inv.calls {
+		if call == "POST /api/v1/sessions" {
+			t.Errorf("a refused host must not get a session opened for it")
+		}
+	}
+	inv.mu.Unlock()
+
+	// SESSION1 is connected to "example", which the fence does not allow.
+	if text, isErr := callText(t, session, "use_session", map[string]any{"id": "SESSION1"}); !isErr {
+		t.Fatalf("use_session on a session outside MCP_ALLOWED_HOSTS should fail, got %q", text)
+	}
+	if text, isErr := callText(t, session, "get_screen", nil); !isErr {
+		t.Errorf("a refused session must not become the current one, got %q", text)
+	}
+}
