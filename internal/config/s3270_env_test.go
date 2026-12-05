@@ -347,3 +347,26 @@ func TestUpsertDotEnvValueAppendsMissingKey(t *testing.T) {
 		t.Fatalf("expected appended key, got: %q", text)
 	}
 }
+
+// .env holds the API token and the TLS key password. Saving a setting must
+// leave it readable by its owner only, including a file an older build
+// created world-readable.
+func TestUpsertDotEnvValueKeepsTheFileToItsOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("API_TOKEN=old\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpsertDotEnvValue(path, "API_TOKEN", "new"); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode != 0o600 {
+		t.Errorf(".env mode = %o, want 600", mode)
+	}
+	if data, _ := os.ReadFile(path); string(data) != "API_TOKEN=new\n" {
+		t.Errorf(".env = %q", data)
+	}
+}
