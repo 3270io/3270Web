@@ -394,7 +394,7 @@ func (app *App) APIDeleteSession(c *gin.Context) {
 	// the line below, which only runs for a session that is theirs.
 	s, found := app.SessionManager.GetSession(id)
 	if found && app.mayUseSession(c, s) {
-		app.SessionManager.RemoveSession(id)
+		app.cleanupSession(s)
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
