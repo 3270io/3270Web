@@ -566,12 +566,22 @@ func stopWorkflowPlayback(s *session.Session) {
 	addPlaybackEvent(s, "Stop requested")
 }
 
+// playbackEventLimit bounds the replay log. A replay logs every step and can
+// run up to 100,000 of them; the recent end is the part anyone reads.
+const playbackEventLimit = 500
+
 func addPlaybackEvent(s *session.Session, message string) {
 	withSessionLock(s, func() {
 		s.PlaybackEvents = append(s.PlaybackEvents, session.WorkflowEvent{
 			Time:    time.Now(),
 			Message: message,
 		})
+		if over := len(s.PlaybackEvents) - playbackEventLimit; over > 0 {
+			// A fresh array, so the evicted events are not kept alive behind it.
+			trimmed := make([]session.WorkflowEvent, playbackEventLimit)
+			copy(trimmed, s.PlaybackEvents[over:])
+			s.PlaybackEvents = trimmed
+		}
 	})
 }
 

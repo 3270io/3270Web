@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -320,4 +321,23 @@ func TestPlayWorkflowHandler_SecondPlayWhileStartingIsRefused(t *testing.T) {
 	}
 	release()
 	<-first
+}
+
+// A replay logs every step and may run 100,000 of them, so the log keeps only
+// the most recent events.
+func TestAddPlaybackEvent_KeepsOnlyTheRecentEnd(t *testing.T) {
+	s := &session.Session{}
+	total := playbackEventLimit + 10
+	for i := 0; i < total; i++ {
+		addPlaybackEvent(s, strconv.Itoa(i))
+	}
+	if len(s.PlaybackEvents) != playbackEventLimit {
+		t.Fatalf("kept %d events, want %d", len(s.PlaybackEvents), playbackEventLimit)
+	}
+	if got, want := s.PlaybackEvents[0].Message, strconv.Itoa(total-playbackEventLimit); got != want {
+		t.Errorf("oldest kept event = %q, want %q", got, want)
+	}
+	if got, want := s.PlaybackEvents[playbackEventLimit-1].Message, strconv.Itoa(total-1); got != want {
+		t.Errorf("newest event = %q, want %q", got, want)
+	}
 }
