@@ -591,6 +591,15 @@ func TestIsValidHostname(t *testing.T) {
 		{name: "invalid port", hostname: "localhost:99999", expected: false},
 		{name: "invalid ipv6 port", hostname: "[::1]:70000", expected: false},
 		{name: "hostname with port 23", hostname: "localhost:23", expected: true},
+		// Shorthand IPv4 forms the system resolver accepts and net.ParseIP
+		// does not: each is loopback or the cloud metadata address.
+		{name: "short ipv4 loopback", hostname: "127.1", expected: false},
+		{name: "decimal ipv4 loopback", hostname: "2130706433:23", expected: false},
+		{name: "decimal ipv4 metadata", hostname: "2852039166", expected: false},
+		{name: "hex ipv4 loopback", hostname: "0x7f.0.0.1", expected: false},
+		{name: "all-hex ipv4", hostname: "0x7f.0x0.0x0.0x1", expected: false},
+		{name: "digits inside a name", hostname: "host1.example.com", expected: true},
+		{name: "leading digit label", hostname: "3270.example.com", expected: true},
 	}
 
 	for _, tt := range tests {
