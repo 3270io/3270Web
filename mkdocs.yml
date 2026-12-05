@@ -10,8 +10,8 @@ site_name: 3270Web
 # search engine penalises outright. Aim for 140-160 characters of description
 # and 45-60 of title; beyond that a result row truncates.
 site_description: >-
-  Browser-based IBM 3270 terminal emulation: connect to any TN3270 host with no
-  emulator install, then record sessions, explore with AI Chat and replay them.
+  The enterprise IBM 3270 terminal in a browser tab: nothing to install, plain
+  English operation, an MCP server for AI agents. Free and open source.
 site_author: 3270.io
 copyright: "(c) Since 2023 3270.io"
 # Lower-case: GitHub Pages serves this host in lower case, and the canonical
