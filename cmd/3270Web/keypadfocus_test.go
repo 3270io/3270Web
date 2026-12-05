@@ -112,6 +112,14 @@ func TestScriptedFocusDoesNotRaiseTheSoftwareKeyboard(t *testing.T) {
 		}
 	}
 
+	// A field suppressed on an earlier visit must give the keyboard back when
+	// focus reaches it while the operator is typing — Tab onto it, say — or the
+	// keyboard closes under them. That is a restore on the focusin path as well
+	// as on the tap path: the helper, plus a call from each.
+	if n := strings.Count(guard, "restoreInputMode("); n < 3 {
+		t.Errorf("installSoftKeyboardGuard restores a suppressed field's input mode in %d place(s); both the tap path and the keyboard-allowed focus path need it", n-1)
+	}
+
 	if !strings.Contains(keyboard, "installSoftKeyboardGuard();") {
 		t.Error("keyboard.js defines installSoftKeyboardGuard but never calls it")
 	}

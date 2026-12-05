@@ -911,18 +911,25 @@
       return isEditableTarget(el) && !!el.closest(".screen-container");
     }
 
+    function restoreInputMode(el) {
+      if (el.dataset.inputmodeWas === undefined) {
+        return;
+      }
+      if (el.dataset.inputmodeWas) {
+        el.setAttribute("inputmode", el.dataset.inputmodeWas);
+      } else {
+        el.removeAttribute("inputmode");
+      }
+      delete el.dataset.inputmodeWas;
+    }
+
     document.addEventListener(
       "pointerdown",
       function (event) {
         var target = event.target;
         var onField = isScreenField(target);
-        if (onField && target.dataset.inputmodeWas !== undefined) {
-          if (target.dataset.inputmodeWas) {
-            target.setAttribute("inputmode", target.dataset.inputmodeWas);
-          } else {
-            target.removeAttribute("inputmode");
-          }
-          delete target.dataset.inputmodeWas;
+        if (onField) {
+          restoreInputMode(target);
         }
         var vv = window.visualViewport;
         var keyboardUp = !!vv && window.innerHeight - vv.height - vv.offsetTop > 100;
@@ -935,7 +942,17 @@
       "focusin",
       function (event) {
         var target = event.target;
-        if (allowKeyboard || !isScreenField(target) || target.dataset.inputmodeWas !== undefined) {
+        if (!isScreenField(target)) {
+          return;
+        }
+        // A field suppressed on an earlier visit, reached again now that the
+        // operator is typing: it has to give the keyboard back, or moving onto
+        // it with Tab would close the keyboard under them.
+        if (allowKeyboard) {
+          restoreInputMode(target);
+          return;
+        }
+        if (target.dataset.inputmodeWas !== undefined) {
           return;
         }
         target.dataset.inputmodeWas = target.getAttribute("inputmode") || "";
