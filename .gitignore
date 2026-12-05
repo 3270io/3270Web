@@ -71,3 +71,6 @@ chaos-output*.json
 # A symlink must not be committed — a Windows checkout would materialise it
 # as a plain text file and the resolver would try to execute that.
 /s3270-bin/s3270
+
+# Scratch space scripts/record-demo-videos.mjs works in while recording
+/docs/videos/.tmp-*
