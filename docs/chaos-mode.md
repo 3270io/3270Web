@@ -96,7 +96,13 @@ exploration frontier is visible while a run is active as `frontierAreas` and
 
 A run from start to stop — exploration, the live map, and where it ends up:
 
-![type:video](videos/howto-chaos.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-chaos.jpg"
+         aria-label="How to run a chaos exploration">
+    <source src="/videos/howto-chaos.webm" type="video/webm">
+    <a href="/videos/howto-chaos.webm">Download the video</a>.
+  </video>
+</figure>
 
 ## Start a Chaos Run
 

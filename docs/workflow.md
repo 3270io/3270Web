@@ -13,7 +13,13 @@ description: >-
 The whole loop in one take — record a flow, download it, load it back and
 replay it against the live host:
 
-![type:video](videos/howto-workflow.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-workflow.jpg"
+         aria-label="How to record a workflow and replay it">
+    <source src="/videos/howto-workflow.webm" type="video/webm">
+    <a href="/videos/howto-workflow.webm">Download the video</a>.
+  </video>
+</figure>
 
 ## Recording and Playback Callouts
 

@@ -16,7 +16,13 @@ screen.
 The whole life of a task, in one take — record a flow, name its inputs,
 mark the answer, run it and read the result:
 
-![type:video](videos/howto-business-tasks.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-business-tasks.jpg"
+         aria-label="How to run a guided business task">
+    <source src="/videos/howto-business-tasks.webm" type="video/webm">
+    <a href="/videos/howto-business-tasks.webm">Download the video</a>.
+  </video>
+</figure>
 
 ```
 Account balance enquiry

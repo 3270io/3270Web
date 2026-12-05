@@ -1,4 +1,4 @@
-﻿site_name: 3270Web
+site_name: 3270Web
 # Doubles as the fallback <meta name="description"> and the og:description on
 # any page without its own `description:` front matter, so it is written as a
 # sentence a search result can show rather than a shelf label.
@@ -64,50 +64,58 @@ theme:
     scheme: '3270'
     primary: custom
     accent: custom
-  font:
-    text: Inter
-    code: JetBrains Mono
+  # Fonts are self-hosted from docs/assets/fonts (see 3270-theme.css), so
+  # Material must not add its Google Fonts request.
+  font: false
 
 nav:
-  - Home: index.md
-  - Practical Guides:
-      - Choose a Browser Terminal: browser-terminal.md
-      - Browser vs Desktop: browser-vs-desktop.md
-      - Migration Testing: migration-testing.md
-  - Demonstration Videos: demo-videos.md
-  - Install and Run: installation.md
-  - Connect and Use 3270Web: configuration.md
-  - Bundled Sample Applications: sample-apps.md
-  - User Accounts and Sign-In: authentication.md
-  - Running a Shared Instance: multi-user.md
-  - The Session Manager: session-manager.md
-  - Recordings and Playback: workflow.md
-  - Guided Business Tasks: business-tasks.md
-  - Chaos Mode: chaos-mode.md
-  - Chaos Mind-Map Compare: chaos-compare.md
-  - Host Compatibility Profiler: host-profiler.md
-  - Compatibility Profile Schema: compatibility-profile-schema.md
-  - Terminal Fonts: terminal-fonts.md
-  - AI Chat Mode: ai-chat.md
-  - AI Providers: ai-providers.md
-  - Keyboard and Controls: keyboard-and-controls.md
-  - Printer Sessions: printer-sessions.md
-  - Screen Size and Model Guide: terminal-model-limits.md
-  - REST API: rest-api.md
-  - Embedding 3270Web: embedding.md
-  - MCP Server: mcp.md
-  - Skills and Extensions: skills.md
-  - Terminal Capabilities: terminal-capabilities.md
-  - Accessibility: accessibility.md
-  - Feature Roadmap: feature-roadmap.md
-  - Acknowledgements: acknowledgements.md
-  - Licence: licence.md
+  # Six tabs, one per kind of reader rather than one per page. Each group's
+  # first page is where its tab lands; page URLs do not depend on the groups.
+  - Get started:
+      - Home: index.md
+      - Quick start: quick-start.md
+      - Install and run: installation.md
+      - Bundled sample applications: sample-apps.md
+      - Choose a browser terminal: browser-terminal.md
+      - Browser vs desktop: browser-vs-desktop.md
+  - Use the terminal:
+      - Connect and use 3270Web: configuration.md
+      - Keyboard and controls: keyboard-and-controls.md
+      - The session manager: session-manager.md
+      - Terminal fonts: terminal-fonts.md
+      - Terminal capabilities: terminal-capabilities.md
+      - Screen size and model guide: terminal-model-limits.md
+      - Printer sessions: printer-sessions.md
+      - Accessibility: accessibility.md
+  - Record and explore:
+      - Recordings and playback: workflow.md
+      - Guided business tasks: business-tasks.md
+      - Chaos mode: chaos-mode.md
+      - Chaos mind-map compare: chaos-compare.md
+      - AI chat mode: ai-chat.md
+      - AI providers: ai-providers.md
+      - Host compatibility profiler: host-profiler.md
+      - Compatibility profile schema: compatibility-profile-schema.md
+      - Migration testing: migration-testing.md
+  - Integrate:
+      - REST API: rest-api.md
+      - MCP server: mcp.md
+      - Skills and extensions: skills.md
+      - Embedding 3270Web: embedding.md
+  - Run for a team:
+      - User accounts and sign-in: authentication.md
+      - Running a shared instance: multi-user.md
+  - Project:
+      - Demonstration videos: demo-videos.md
+      - Feature roadmap: feature-roadmap.md
+      - Licence: licence.md
+      - Acknowledgements: acknowledgements.md
 
 plugins:
   - search
-  - mkdocs-video:
-      is_video: true
-      video_autoplay: false
+  # No mkdocs-video. The videos are plain <figure class="demo-video"> blocks
+  # carrying a poster frame and preload="none", so a page with one does not
+  # show a blank first frame or pull megabytes before the reader presses play.
   - tags:
       enabled: true
 

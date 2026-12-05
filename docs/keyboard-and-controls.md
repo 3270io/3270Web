@@ -13,7 +13,13 @@ This page explains the menu bar, keyboard mappings, and the virtual keypad.
 PF keys from the physical keyboard, the virtual keypad, and the command
 palette, in under a minute:
 
-![type:video](videos/howto-keyboard.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-keyboard.jpg"
+         aria-label="How to use the keyboard, PF keys and the virtual keypad">
+    <source src="/videos/howto-keyboard.webm" type="video/webm">
+    <a href="/videos/howto-keyboard.webm">Download the video</a>.
+  </video>
+</figure>
 
 ## The menu bar
 

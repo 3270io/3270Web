@@ -15,7 +15,13 @@ network fetch is required.
 
 Switching theme and terminal font in Settings, live:
 
-![type:video](videos/howto-themes.webm)
+<figure class="demo-video">
+  <video controls preload="none" playsinline poster="/videos/howto-themes.jpg"
+         aria-label="How to change themes and terminal fonts">
+    <source src="/videos/howto-themes.webm" type="video/webm">
+    <a href="/videos/howto-themes.webm">Download the video</a>.
+  </video>
+</figure>
 
 ## Available fonts
 

@@ -1,33 +1,73 @@
 ---
 seo_title: "Install and run 3270Web on Linux, Docker or Windows"
 description: >-
-  Install and run 3270Web four ways: the one-line Linux installer, the
-  Docker image, the Windows executable, or a build from source with the Go
-  toolchain.
+  Install and run 3270Web with the one-line Linux installer, the Docker
+  image or a Compose stack, build the Windows executable, or build from
+  source with the Go toolchain.
 ---
 
-# Install and Run
+# Install and run
 
-## Your first terminal
-
-Run the installer below, then open `http://localhost:3270` and choose **Try the sample terminal**. No mainframe or AI account is needed. The sample chooses its local port automatically.
-
-If you select local accounts during installation, the first browser visit is **Set up 3270Web**. Create the administrator using the code printed in the server log:
-
-- **Docker / Compose:** run `docker compose logs 3270Web` from the stack directory.
-- **Native binary / Windows:** read the startup console or the log path shown on the setup page; find the line starting `auth: setup code:`.
-
-After setup, connect to the sample or an assigned mainframe. On an existing shared instance, ask the administrator for an account or use organisation sign-in. First-run setup is for the instance owner, not public registration.
-
-## One-line install
+One command installs 3270Web on Linux and checks that it is serving:
 
 ```bash
 curl -fsSL https://3270Web.3270.io/install.sh | bash
 ```
 
-That is the whole thing. The installer asks which of the three methods below you
-want, checks the host for what it needs, installs it, and waits for the health
-endpoint before reporting success.
+It asks which of three methods you want — a single binary, a Docker container
+or a Compose stack — checks the host for what it needs, installs it, and waits
+for the health endpoint before reporting success. Only want a look first? The
+[quick start](quick-start.md) runs the sample with one `docker run` and keeps
+nothing afterwards.
+
+## Your first terminal
+
+Open `http://localhost:3270` and choose **Try the sample terminal**. No
+mainframe or AI account is needed; the sample chooses its own local port.
+
+If you chose local accounts during installation, the first visit shows **Set up
+3270Web** instead. Create the administrator with the code printed in the server
+log, on the line starting `auth: setup code:`:
+
+- **Docker / Compose:** run `docker compose logs 3270Web` from the stack directory.
+- **Native binary:** read the console it started in, or
+  `~/.local/share/3270web/3270Web.log`.
+
+After setup, connect to the sample or an assigned mainframe. On an existing
+shared instance, ask the administrator for an account or use organisation
+sign-in. First-run setup is for the instance owner, not public registration.
+
+## If it didn't work
+
+**The installer stops with `No arm64 binary is published`**
+:   The binary method is `linux/amd64` only. Re-run and choose Docker or
+    Compose — the image carries its own `s3270` on `amd64` and `arm64` — or
+    [build from source](#run-the-linux-binary).
+
+**Docker is reported missing or not running**
+:   Start Docker (`sudo systemctl start docker`, or Docker Desktop) and re-run,
+    or choose the binary method on an `amd64` host.
+
+**Port 3270 is already in use**
+:   Re-run with `--port 8080` (any free port) and open that port instead.
+
+**The page loads but shows Set up 3270Web on an install that had accounts**
+:   Do not complete the form. The instance is reading a different data folder
+    from the one holding your accounts; see
+    [the sign-in page turned into a setup page](#persisting-the-data).
+
+**A container is healthy but the browser gets an empty response**
+:   Something set `WEBUI_BIND=127.0.0.1` inside the container. Remove it and
+    restrict the host side of the port mapping instead; see
+    [Listen address](#listen-address).
+
+**The page stopped loading after an upgrade**
+:   Older builds served port 8080; see
+    [the three methods](#the-three-methods) for the one-line fix.
+
+## Installer options
+
+The installer opens by checking the host, then asks for a method:
 
 ```
   ╭────────────────────────────────────────────────────────────────╮
@@ -39,7 +79,7 @@ endpoint before reporting success.
   › host       Linux x86_64                        [ok]
   › docker     Docker version 27.3.1               [ok]
   › compose    docker compose                      [ok]
-  › release    v0.3.2                              [ok]
+  › release    v0.5.1                              [ok]
 
   ▌ PICK A DOOR
 
@@ -64,7 +104,7 @@ curl -fsSL https://3270Web.3270.io/install.sh | bash -s -- --method docker --yes
 | Flag | Default | Meaning |
 |---|---|---|
 | `--method <binary\|docker\|compose>` | ask | Installation method |
-| `--version <tag>` | `latest` | Release tag, for example `v0.3.2` |
+| `--version <tag>` | `latest` | Release tag, for example `v0.5.1` |
 | `--port <port>` | `3270` | Host port to serve on |
 | `--bind <address>` | `127.0.0.1` | Host interface to publish on |
 | `--dir <path>` | `./3270web` | Compose project directory |
@@ -73,13 +113,16 @@ curl -fsSL https://3270Web.3270.io/install.sh | bash -s -- --method docker --yes
 | `--mcp-tools <readonly\|interactive\|full>` | `interactive` | MCP tool tier |
 | `--system` | off | Binary install to `/opt` + `/usr/local/bin` |
 | `--user` | on | Binary install under `$HOME` |
-| `--theme <grn\|amb\|ice\|day>` | `grn` | Installer palette, matching the docs themes |
+| <code>--theme &lt;grn&#124;amb&#124;ice&#124;day&gt;</code> | `grn` | Installer palette, matching the docs themes |
 | `--no-color` / `--color` | auto | Force colour off or on |
 | `--yes`, `-y` | off | Accept every prompt — use in CI |
 | `--dry-run` | off | Report what would happen, change nothing |
 | `--help`, `-h` | | Usage |
 
-!!! tip "Re-running it is the way to upgrade"
+Non-interactive by design: with no TTY (a CI job, a provisioning script) the
+installer stops asking and picks the binary on `amd64`, Docker elsewhere.
+
+??? note "Re-running it is the way to upgrade"
     Run the installer again to take a new image or change a setting. It
     updates the install you already have rather than replacing it, and it does
     not matter which directory you run it from: it asks Docker where 3270Web
@@ -108,9 +151,6 @@ curl -fsSL https://3270Web.3270.io/install.sh | bash -s -- --method docker --yes
     to start with one set; the installer says so and drops the token rather
     than writing a stack that will not come up. With accounts, each client
     gets [its own token](multi-user.md#api-tokens).
-
-Non-interactive by design: with no TTY (a CI job, a provisioning script) the
-installer stops asking and picks the binary on `amd64`, Docker elsewhere.
 
 ### Install with the API and MCP switched on
 
@@ -172,7 +212,23 @@ To remove a binary install, delete those two paths. To remove a container
 install, `docker rm -f 3270web`; for Compose, `docker compose down` in the
 project directory.
 
----
+## Windows
+
+On Windows, run the Docker image under Docker Desktop with the
+[quick start](quick-start.md) command, or build the desktop executable from a
+clone of the repository (needs the Go toolchain):
+
+```powershell
+.\scripts\build-windows.ps1
+```
+
+This produces `3270Web.exe` in the repository root, with `s3270` embedded.
+Double-clicking it starts the server and opens a small window showing the
+address it serves on, with a button to open that address in a browser. Closing
+the window stops the server.
+
+The executable is signed. If Windows SmartScreen shows *Windows protected your
+PC*, choose **More info**, then **Run anyway**.
 
 ## The three methods
 
@@ -186,7 +242,7 @@ Whichever you choose, 3270Web listens on **port 3270** by default. Open
 [http://localhost:3270](http://localhost:3270) once it is up and continue with
 [Connect and Use 3270Web](configuration.md).
 
-!!! warning "Upgrading from a build that served 8080"
+??? warning "Upgrading from a build that served 8080"
 
     The default listen port changed from `8080` to `3270`. A container
     published as `"8080:8080"` maps the host port onto a container port
@@ -212,13 +268,6 @@ Whichever you choose, 3270Web listens on **port 3270** by default. Open
 
 The rest of this page is what the installer does, by hand — useful when you want
 a different layout, are packaging 3270Web yourself, or are working offline.
-
-!!! note "Windows"
-    Windows ships as a signed `3270Web.exe` built with
-    `scripts\build-windows.ps1`. This page covers Linux/Unix and containers; see
-    the project `README` for the Windows desktop build.
-
----
 
 ## Run the Linux binary
 
@@ -301,8 +350,6 @@ The full list of options and their meanings is described in
 [Connect and Use 3270Web](configuration.md); they can also be edited live from the
 in-app **Settings** modal.
 
----
-
 ## Run with Docker
 
 The image is published **multi-arch** (`linux/amd64`, `linux/arm64`) to
@@ -312,14 +359,14 @@ as a non-root `app` user, exposes port 3270, and ships a container `HEALTHCHECK`
 ### Use the published image
 
 ```bash
-docker run --rm -p 3270:3270 ghcr.io/3270io/3270web:latest
+docker run --rm -p 127.0.0.1:3270:3270 ghcr.io/3270io/3270web:latest
 ```
 
 ### Build it yourself
 
 ```bash
 docker build -t 3270web .
-docker run --rm -p 3270:3270 3270web
+docker run --rm -p 127.0.0.1:3270:3270 3270web
 ```
 
 ### Environment variables
@@ -327,7 +374,7 @@ docker run --rm -p 3270:3270 3270web
 Pass `s3270`/app options with `-e`:
 
 ```bash
-docker run --rm -p 3270:3270 \
+docker run --rm -p 127.0.0.1:3270:3270 \
   -e GIN_MODE=release \
   -e S3270_MODEL=3279-2-E \
   -e S3270_CODE_PAGE=bracket \
@@ -338,7 +385,7 @@ To serve the [REST API](rest-api.md) and [MCP](mcp.md) as well as the browser
 UI, add a token:
 
 ```bash
-docker run --rm -p 3270:3270 \
+docker run --rm -p 127.0.0.1:3270:3270 \
   -e GIN_MODE=release \
   -e API_TOKEN="$API_TOKEN" \
   -e MCP_TOOLS=interactive \
@@ -353,7 +400,7 @@ Without `API_TOKEN` every `/api/v1/*` request — MCP included — answers
 The container probes `GET /healthz`, which returns:
 
 ```json
-{ "status": "ok", "version": "3.1.0" }
+{ "status": "ok", "version": "<app version>" }
 ```
 
 Use it as a liveness/readiness probe in orchestrators, or inspect it directly:
@@ -372,7 +419,7 @@ all of it:
 ```bash
 mkdir -p ./data && sudo chown -R 10001:10001 ./data
 
-docker run -d -p 3270:3270 \
+docker run -d -p 127.0.0.1:3270:3270 \
   -v ./data:/data \
   ghcr.io/3270io/3270web:latest
 ```
@@ -439,14 +486,12 @@ from *inside* the container. Control exposure with the port mapping instead.
     network, restrict the **host** side of the mapping — `"127.0.0.1:3270:3270"` —
     not the bind address inside the container.
 
----
-
 ## Run with Docker Compose
 
 The repository ships a `docker-compose.yml` that builds the image locally,
 publishes port 3270 on this host, and requires a sign-in.
 
-### Quick start
+### Start the stack
 
 ```bash
 mkdir -p ./data && sudo chown -R 10001:10001 ./data
@@ -611,9 +656,7 @@ purpose: a lab you have to create an administrator for before you can look at
 it is a lab nobody looks at. Reset it with `docker compose -f
 docker-compose.lab.yml down -v`.
 
----
-
-## Verify it's running
+## Verify it is running
 
 ```bash
 curl -fsS http://localhost:3270/healthz   # {"status":"ok",...}
