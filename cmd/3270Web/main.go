@@ -1178,7 +1178,10 @@ func (app *App) reapIdleSessions(maxIdle time.Duration) {
 		}
 		playbackActive := false
 		withSessionLock(s, func() {
-			playbackActive = s.Playback != nil && s.Playback.Active
+			// A debug run paused on a step is waiting for a person, and an idle
+			// one is not coming back.
+			playbackActive = s.Playback != nil && s.Playback.Active &&
+				!(s.Playback.Mode == "debug" && s.Playback.Paused)
 		})
 		if playbackActive {
 			continue
@@ -1197,6 +1200,7 @@ func (app *App) cleanupSession(s *session.Session) {
 	if s == nil {
 		return
 	}
+	stopWorkflowPlayback(s)
 	cleanupRecordingFile(s)
 	// The selection screen is a listener this session owns; it has to close
 	// with the session or the port stays bound for the life of the process.
