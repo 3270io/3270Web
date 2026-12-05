@@ -60,6 +60,8 @@ func TestReturnPathStaysOnThisServer(t *testing.T) {
 		"/\\evil.example":          "/",
 		"javascript:alert(1)":      "/",
 		"http://evil.example/path": "/",
+		"/\t/evil.example":         "/",
+		"/\n/evil.example":         "/",
 	} {
 		if got := safeReturnPath(in); got != want {
 			t.Errorf("safeReturnPath(%q) = %q, want %q", in, got, want)

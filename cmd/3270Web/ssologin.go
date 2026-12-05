@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/gin-gonic/gin"
 
@@ -26,6 +28,10 @@ import (
 const (
 	ssoStartPath    = "/auth/sso"
 	ssoCallbackPath = "/auth/sso/callback"
+	// ssoStateCookie ties a callback to the browser that started the sign-in.
+	// Without it, a callback link minted by someone who signed in as
+	// themselves signs in whoever follows it, as them.
+	ssoStateCookie = "3270web_sso_state"
 )
 
 // pendingLoginTTL is how long a sign-in may take.
@@ -237,6 +243,10 @@ func (app *App) SSOStartHandler(c *gin.Context) {
 		return
 	}
 
+	sameSite, secure := sessionCookieSameSite(c)
+	c.SetSameSite(sameSite)
+	c.SetCookie(ssoStateCookie, state, int(pendingLoginTTL.Seconds()), ssoStartPath, "", secure, true)
+
 	ctx, cancel := context.WithTimeout(c.Request.Context(), ssoDiscoveryTimeout)
 	defer cancel()
 	target, err := app.oidcProvider.AuthCodeURL(ctx, state, nonce, verifier)
@@ -259,9 +269,19 @@ func (app *App) SSOCallbackHandler(c *gin.Context) {
 	}
 
 	clientIP := reqsec.ClientIP(c.Request)
+	state := c.Query("state")
+	browserState, _ := c.Cookie(ssoStateCookie)
+	sameSite, secure := sessionCookieSameSite(c)
+	c.SetSameSite(sameSite)
+	c.SetCookie(ssoStateCookie, "", -1, ssoStartPath, "", secure, true)
+	if browserState == "" || subtle.ConstantTimeCompare([]byte(browserState), []byte(state)) != 1 {
+		log.Printf("auth: SSO callback from %s for a sign-in this browser did not start", clientIP)
+		app.failSSO(c, clientIP, "state does not match this browser", "That sign-in was not started in this browser. Try again.")
+		return
+	}
 	// Consumed before anything else is looked at, so a callback can only ever
 	// be redeemed once whatever it turns out to say.
-	pending, found := app.ssoPending.take(c.Query("state"))
+	pending, found := app.ssoPending.take(state)
 	if !found {
 		// Either forged, replayed, or a sign-in that took longer than the
 		// window. All three are answered the same way: start again.
@@ -509,8 +529,10 @@ func ssoLimitKey(clientIP string) string {
 // convincing place to have one.
 func safeReturnPath(raw string) string {
 	raw = strings.TrimSpace(raw)
+	// Browsers drop tabs and line breaks from a URL, so "/\t/evil.example"
+	// arrives as "//evil.example": another site.
 	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") ||
-		strings.Contains(raw, "\\") {
+		strings.Contains(raw, "\\") || strings.IndexFunc(raw, unicode.IsControl) >= 0 {
 		return "/"
 	}
 	return raw
