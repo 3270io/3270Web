@@ -266,7 +266,7 @@ func (app *App) LoginHandler(c *gin.Context) {
 	clientIP := reqsec.ClientIP(c.Request)
 	keys := loginLimitKeys(username, clientIP)
 
-	if ok, retryIn := app.loginLimiter.Allow(keys...); !ok {
+	if ok, retryIn := app.loginLimiter.Attempt(keys...); !ok {
 		log.Printf("auth: login throttled for %q from %s (%s remaining)",
 			username, clientIP, retryIn.Round(time.Second))
 		// Recorded separately from a plain failure: a run of these is the
@@ -286,7 +286,6 @@ func (app *App) LoginHandler(c *gin.Context) {
 
 	user, err := app.userStore().Authenticate(username, password)
 	if err != nil {
-		app.loginLimiter.RecordFailure(keys...)
 		switch {
 		case errors.Is(err, users.ErrUserDisabled):
 			log.Printf("auth: login refused for disabled account %q from %s", username, clientIP)

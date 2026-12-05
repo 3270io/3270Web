@@ -81,9 +81,9 @@ func TestLimiterResetClearsCounters(t *testing.T) {
 	}
 }
 
-// Address-only throttling lets a distributed attacker spread guesses at one
-// account; username-only lets anyone lock a known account out. Both keys are
-// checked, so either alone is enough to refuse.
+// A username is throttled per address: failing on someone else's account
+// must not lock them out everywhere. The address is still throttled as a
+// whole, whichever usernames it tries.
 func TestLimiterKeysAreIndependent(t *testing.T) {
 	l, _ := newTestLimiter()
 
@@ -92,16 +92,15 @@ func TestLimiterKeysAreIndependent(t *testing.T) {
 		l.RecordFailure(loginLimitKeys("alice", "10.0.0.1")...)
 	}
 
-	// alice is locked out even from a fresh address, because the username key
-	// is shared.
-	if ok, _ := l.Allow(loginLimitKeys("alice", "10.0.0.99")...); ok {
-		t.Error("moving to a new address bypassed the username lockout")
+	// The account can still be signed in to from another address.
+	if ok, _ := l.Allow(loginLimitKeys("alice", "10.0.0.99")...); !ok {
+		t.Error("failures from one address locked the account out everywhere")
 	}
 	// A different account from a clean address is unaffected.
 	if ok, _ := l.Allow(loginLimitKeys("bob", "10.0.0.99")...); !ok {
 		t.Error("an unrelated account was caught by another's lockout")
 	}
-	// A different account from the offending address is still refused.
+	// The offending address is refused for every username.
 	if ok, _ := l.Allow(loginLimitKeys("bob", "10.0.0.1")...); ok {
 		t.Error("the offending address was not throttled for other usernames")
 	}
@@ -111,10 +110,26 @@ func TestLimiterKeysAreIndependent(t *testing.T) {
 func TestLimiterFoldsUsernameCase(t *testing.T) {
 	l, _ := newTestLimiter()
 	for i := 0; i < loginFreeAttempts+2; i++ {
-		l.RecordFailure(loginLimitKeys("alice", "10.0.0.1")...)
+		l.RecordFailure(loginLimitKeys("alice", "")...)
 	}
-	if ok, _ := l.Allow(loginLimitKeys("ALICE", "10.0.0.2")...); ok {
+	if ok, _ := l.Allow(loginLimitKeys("ALICE", "")...); ok {
 		t.Error("changing the case of the username bypassed the lockout")
+	}
+}
+
+// Parallel guesses must each be counted before the slow password check, or
+// all of them pass the limiter before the first failure is recorded.
+func TestLimiterAttemptCountsBeforeTheCheck(t *testing.T) {
+	l, _ := newTestLimiter()
+	keys := loginLimitKeys("alice", "10.0.0.1")
+	allowed := 0
+	for i := 0; i < loginFreeAttempts+5; i++ {
+		if ok, _ := l.Attempt(keys...); ok {
+			allowed++
+		}
+	}
+	if allowed != loginFreeAttempts {
+		t.Errorf("%d attempts in flight were allowed, want %d", allowed, loginFreeAttempts)
 	}
 }
 
@@ -127,7 +142,7 @@ func TestLoginLimitKeysDropEmptyHalves(t *testing.T) {
 		username, ip string
 		want         []string
 	}{
-		"both":        {"alice", "10.0.0.1", []string{"user:alice", "ip:10.0.0.1"}},
+		"both":        {"alice", "10.0.0.1", []string{"user:alice@10.0.0.1", "ip:10.0.0.1"}},
 		"no username": {"", "10.0.0.1", []string{"ip:10.0.0.1"}},
 		"no ip":       {"alice", "  ", []string{"user:alice"}},
 		"neither":     {"", "", nil},

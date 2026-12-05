@@ -462,8 +462,10 @@ needed.
 Sessions live in memory, so restarting the server signs everyone out.
 
 A refused sign-in keeps the username in the form. After five failed attempts
-for the same account or from the same address, further attempts are locked out
-for a period that doubles with each failure, up to 15 minutes. The sign-in
+for the same account from one address, or for any accounts from one address,
+further attempts from that address are locked out for a period that doubles
+with each failure, up to 15 minutes. The account itself stays available from
+everywhere else, so nobody can lock a known account out by failing on it. The sign-in
 page says how long ("Try again in 2 minutes."), and the response carries a
 `Retry-After` header.
 
