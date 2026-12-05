@@ -315,7 +315,8 @@ async function main() {
   /* ---- Command palette ------------------------------------------- */
   await page.keyboard.press('Control+k');
   await page.waitForSelector('.cmdk-panel', { timeout: 5000 });
-  await page.fill('.cmdk-input', 'chaos');
+  // The palette calls this "exploration"; a search for "chaos" matches nothing.
+  await page.fill('.cmdk-input', 'explor');
   await settle(page, 500);
   await shotRegion(page, 'command-palette.png', '.cmdk-panel', 20);
   await page.keyboard.press('Escape');
@@ -464,11 +465,22 @@ async function main() {
   await page.waitForSelector('.h3270-keypad:not([hidden])');
   // The keypad is taller than the default viewport; grow it so the whole
   // control (and its callouts) fits in one clip.
-  await page.setViewportSize({ width: VIEWPORT.width, height: 1250 });
+  // Narrower than the other shots: the keys sit centred in a full-width
+  // panel, so at 1500px they fill half the image.
+  await page.setViewportSize({ width: 1000, height: 1250 });
   await settle(page, 500);
   await page.locator('.h3270-keypad').first().scrollIntoViewIfNeeded();
   await dismissTooltips(page);
   await setDistractionsHidden(page, true);
+  // The keypad zooms itself into the room left under the terminal (0.45 at
+  // this viewport), which reads as a sliver in the docs. Show it at its
+  // natural size.
+  await page.evaluate(() => {
+    const keypad = document.getElementById('keypad');
+    // Important, because the resize observer re-applies its own zoom.
+    if (keypad) keypad.style.setProperty('zoom', '1', 'important');
+  });
+  await page.locator('.h3270-keypad').first().scrollIntoViewIfNeeded();
   await settle(page, 400);
   await annotate(page, [
     { selector: '.h3270-keypad-title', label: 1, place: 'right', gap: 14 },
