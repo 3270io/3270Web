@@ -37,8 +37,9 @@ type S3270 struct {
 	verboseLogging bool
 	// transferring marks the one operation that holds mu for minutes rather
 	// than milliseconds, so callers a person is waiting on can decline to queue
-	// behind it. See lockForInteraction.
-	transferring atomic.Bool
+	// behind it. See lockForInteraction. A count, because a second transfer
+	// queued behind the first must not be unmarked when the first ends.
+	transferring atomic.Int32
 
 	connectStart    time.Time
 	connectDuration time.Duration
@@ -47,6 +48,9 @@ type S3270 struct {
 	// dropped the session and the terminal quietly dialled again in between,
 	// which nothing else reports: the action itself succeeds.
 	connectCount atomic.Int64
+	// stopped is set by Stop and cleared by Start, under mu. A stopped
+	// session belongs to nobody, so a failed command must not respawn it.
+	stopped bool
 }
 
 const (
@@ -103,7 +107,22 @@ func NewS3270(execPath string, args ...string) *S3270 {
 func (h *S3270) Start() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.stopped = false
+	return h.startLocked()
+}
 
+// restart is withRetry's reconnect: unlike Start it leaves a stopped host
+// stopped.
+func (h *S3270) restart() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return errors.New("host stopped")
+	}
+	return h.startLocked()
+}
+
+func (h *S3270) startLocked() error {
 	// Clean up any stale process state before starting a new subprocess.
 	h.stopLocked()
 	h.connectStart = time.Now()
@@ -258,6 +277,7 @@ func (h *S3270) configureSessionLocked() {
 func (h *S3270) Stop() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.stopped = true
 	return h.stopLocked()
 }
 
@@ -441,7 +461,7 @@ func (h *S3270) GetScreenSnapshot() *Screen {
 // it cost twenty-eight of every twenty-nine of them. Ordinary callers queue on
 // the lock and are dealt with in turn; only the long hold is special-cased.
 func (h *S3270) lockForInteraction() error {
-	if h.transferring.Load() {
+	if h.transferring.Load() > 0 {
 		return errSessionBusy
 	}
 	h.mu.Lock()
@@ -539,8 +559,7 @@ func (h *S3270) withRetry(op func() error) error {
 			return err
 		}
 		if !h.IsConnected() || isConnectionError(err) {
-			_ = h.Stop()
-			if restartErr := h.Start(); restartErr == nil {
+			if restartErr := h.restart(); restartErr == nil {
 				return op()
 			}
 		}

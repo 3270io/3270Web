@@ -257,7 +257,7 @@ func (s *chaosEngineStore) completeEngineWith(sessionID, runID string, finish fu
 func (s *chaosEngineStore) getScreenHints(sessionID string) map[string]chaos.ScreenHint {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return cloneChaosScreenHintsMap(s.screenHints[sessionID])
+	return chaos.CloneScreenHints(s.screenHints[sessionID], sanitizeChaosHintKeyName)
 }
 
 func (s *chaosEngineStore) upsertScreenHint(sessionID, screenHash string, hint chaos.ScreenHint) map[string]chaos.ScreenHint {
@@ -265,12 +265,12 @@ func (s *chaosEngineStore) upsertScreenHint(sessionID, screenHash string, hint c
 	defer s.mu.Unlock()
 	key := strings.TrimSpace(screenHash)
 	if key == "" {
-		return cloneChaosScreenHintsMap(s.screenHints[sessionID])
+		return chaos.CloneScreenHints(s.screenHints[sessionID], sanitizeChaosHintKeyName)
 	}
 	if s.screenHints[sessionID] == nil {
 		s.screenHints[sessionID] = make(map[string]chaos.ScreenHint)
 	}
-	clean := sanitizeChaosScreenHint(hint)
+	clean := chaos.SanitizeScreenHint(hint, sanitizeChaosHintKeyName)
 	if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
 		delete(s.screenHints[sessionID], key)
 	} else {
@@ -280,7 +280,13 @@ func (s *chaosEngineStore) upsertScreenHint(sessionID, screenHash string, hint c
 		delete(s.screenHints, sessionID)
 		return nil
 	}
-	return cloneChaosScreenHintsMap(s.screenHints[sessionID])
+	return chaos.CloneScreenHints(s.screenHints[sessionID], sanitizeChaosHintKeyName)
+}
+
+func (s *chaosEngineStore) deleteScreenHints(sessionID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.screenHints, sessionID)
 }
 
 // getLoadedRun returns a clone of the session's loaded run, made under the
@@ -2219,62 +2225,11 @@ func sanitizeChaosHintKeyName(raw string) string {
 	return trimmed
 }
 
-func sanitizeChaosScreenHint(h chaos.ScreenHint) chaos.ScreenHint {
-	knownData := make([]string, 0, len(h.KnownData))
-	seenData := make(map[string]bool)
-	for _, raw := range h.KnownData {
-		v := strings.TrimSpace(raw)
-		if v == "" || seenData[v] {
-			continue
-		}
-		seenData[v] = true
-		knownData = append(knownData, v)
-	}
-	knownKeys := make([]string, 0, len(h.KnownKeys))
-	seenKeys := make(map[string]bool)
-	for _, raw := range h.KnownKeys {
-		k := sanitizeChaosHintKeyName(raw)
-		if k == "" || seenKeys[k] {
-			continue
-		}
-		seenKeys[k] = true
-		knownKeys = append(knownKeys, k)
-	}
-	blockedKeys := make([]string, 0, len(h.BlockedKeys))
-	seenBlocked := make(map[string]bool)
-	for _, raw := range h.BlockedKeys {
-		k := sanitizeChaosHintKeyName(raw)
-		if k == "" || seenBlocked[k] {
-			continue
-		}
-		seenBlocked[k] = true
-		blockedKeys = append(blockedKeys, k)
-	}
-	assignments := make(map[string]string)
-	for rawLabel, rawKey := range h.KeyAssignments {
-		label := strings.TrimSpace(rawLabel)
-		key := sanitizeChaosHintKeyName(rawKey)
-		if label == "" || key == "" {
-			continue
-		}
-		assignments[label] = key
-	}
-	if len(assignments) == 0 {
-		assignments = nil
-	}
-	return chaos.ScreenHint{
-		KnownData:      knownData,
-		KnownKeys:      knownKeys,
-		BlockedKeys:    blockedKeys,
-		KeyAssignments: assignments,
-	}
-}
-
 func sanitizeChaosScreenHintPtr(h *chaos.ScreenHint) *chaos.ScreenHint {
 	if h == nil {
 		return nil
 	}
-	clean := sanitizeChaosScreenHint(*h)
+	clean := chaos.SanitizeScreenHint(*h, sanitizeChaosHintKeyName)
 	if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
 		return nil
 	}
@@ -2302,37 +2257,15 @@ func (app *App) resolveChaosScreenHints(sessionID string, req chaosStartRequest,
 }
 
 func mergeFirstScreenHintIntoChaosScreenHints(in map[string]chaos.ScreenHint, hint chaos.ScreenHint) map[string]chaos.ScreenHint {
-	clean := sanitizeChaosScreenHint(hint)
+	clean := chaos.SanitizeScreenHint(hint, sanitizeChaosHintKeyName)
 	if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
-		return cloneChaosScreenHintsMap(in)
+		return chaos.CloneScreenHints(in, sanitizeChaosHintKeyName)
 	}
-	out := cloneChaosScreenHintsMap(in)
+	out := chaos.CloneScreenHints(in, sanitizeChaosHintKeyName)
 	if out == nil {
 		out = make(map[string]chaos.ScreenHint)
 	}
 	out[chaos.FirstScreenHintKey] = clean
-	return out
-}
-
-func cloneChaosScreenHintsMap(in map[string]chaos.ScreenHint) map[string]chaos.ScreenHint {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]chaos.ScreenHint, len(in))
-	for hash, hint := range in {
-		key := strings.TrimSpace(hash)
-		if key == "" {
-			continue
-		}
-		clean := sanitizeChaosScreenHint(hint)
-		if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
-			continue
-		}
-		out[key] = clean
-	}
-	if len(out) == 0 {
-		return nil
-	}
 	return out
 }
 

@@ -3,6 +3,7 @@
 package host
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -198,5 +199,21 @@ func TestBuildTransferCommandRejectsOverlongHostFile(t *testing.T) {
 	}
 	if _, err := buildTransferCommand(opts); err == nil {
 		t.Error("an overlong host file name was accepted")
+	}
+}
+
+// Two transfers can overlap: the second marks the session busy and then queues
+// behind the first. The first finishing must not unmark the second.
+func TestOverlappingTransfersKeepTheSessionBusy(t *testing.T) {
+	h := &S3270{}
+	h.transferring.Add(1)
+	h.transferring.Add(1)
+	h.transferring.Add(-1)
+
+	if err := h.lockForInteraction(); !errors.Is(err, errSessionBusy) {
+		if err == nil {
+			h.mu.Unlock()
+		}
+		t.Fatalf("lockForInteraction() = %v with a transfer still running, want errSessionBusy", err)
 	}
 }

@@ -3,9 +3,18 @@
 package main
 
 import (
+	"html/template"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
+	"github.com/gin-gonic/gin"
+
+	"github.com/jnnngs/3270Web/internal/config"
 	"github.com/jnnngs/3270Web/internal/host"
 	"github.com/jnnngs/3270Web/internal/session"
 )
@@ -244,5 +253,91 @@ func TestPlaybackOfAnEmptyFillClearsTheField(t *testing.T) {
 	}
 	if got := strings.TrimSpace(label.GetValue()); got != "Region" {
 		t.Errorf("the protected field was changed to %q", got)
+	}
+}
+
+// stallingStopHost holds its first Stop until released, which parks a Play
+// request inside the host swap — the window a second Play used to slip into.
+type stallingStopHost struct {
+	*host.MockHost
+	stops   atomic.Int32
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (h *stallingStopHost) Stop() error {
+	if h.stops.Add(1) == 1 {
+		close(h.entered)
+		<-h.release
+	}
+	return nil
+}
+
+// Two Play requests close together must start one replay, not two: the second
+// used to pass the "already playing" check while the first was still swapping
+// the host, and then swap it again.
+func TestPlayWorkflowHandler_SecondPlayWhileStartingIsRefused(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	mh, err := host.NewMockHost("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &stallingStopHost{MockHost: mh, entered: make(chan struct{}), release: make(chan struct{})}
+	app := &App{
+		SessionManager: session.NewManager(),
+		Config:         &config.Config{ExecPath: t.TempDir()},
+		chaosEngines:   newChaosEngineStore(),
+	}
+	sess := app.SessionManager.CreateSession(h)
+	t.Cleanup(func() { app.cleanupSession(sess) })
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(h.release) }) }
+	t.Cleanup(release)
+	sess.LoadedWorkflow = &session.LoadedWorkflow{
+		Payload: []byte(`{"Host":"sampleapp:petstore","Steps":[{"Type":"Connect"}]}`),
+	}
+	r := gin.New()
+	r.SetHTMLTemplate(template.Must(template.New("error.html").Parse("{{.Error}}")))
+	r.POST("/workflow/play", app.PlayWorkflowHandler)
+	play := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/workflow/play", nil)
+		req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: sess.ID})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- play() }()
+	select {
+	case <-h.entered:
+	case w := <-first:
+		t.Fatalf("the first Play never reached the host swap: %d %s", w.Code, w.Body.String())
+	}
+
+	play()
+	if n := h.stops.Load(); n != 1 {
+		t.Errorf("the second Play went on to swap the host too (%d stops)", n)
+	}
+	release()
+	<-first
+}
+
+// A replay logs every step and may run 100,000 of them, so the log keeps only
+// the most recent events.
+func TestAddPlaybackEvent_KeepsOnlyTheRecentEnd(t *testing.T) {
+	s := &session.Session{}
+	total := playbackEventLimit + 10
+	for i := 0; i < total; i++ {
+		addPlaybackEvent(s, strconv.Itoa(i))
+	}
+	if len(s.PlaybackEvents) != playbackEventLimit {
+		t.Fatalf("kept %d events, want %d", len(s.PlaybackEvents), playbackEventLimit)
+	}
+	if got, want := s.PlaybackEvents[0].Message, strconv.Itoa(total-playbackEventLimit); got != want {
+		t.Errorf("oldest kept event = %q, want %q", got, want)
+	}
+	if got, want := s.PlaybackEvents[playbackEventLimit-1].Message, strconv.Itoa(total-1); got != want {
+		t.Errorf("newest event = %q, want %q", got, want)
 	}
 }

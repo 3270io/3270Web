@@ -113,18 +113,6 @@ func (s *taskRunStore) forget(sessionID string) {
 	delete(s.runs, sessionID)
 }
 
-// taskStore lazily opens the catalogue, beside the connection profiles.
-func (app *App) taskStore() *task.Store {
-	app.taskStoreOnce.Do(func() {
-		base := strings.TrimSpace(app.baseDir)
-		if base == "" {
-			base = resolveStateDir()
-		}
-		app.tasks = task.NewStore(base)
-	})
-	return app.tasks
-}
-
 func (app *App) taskRuns() *taskRunStore {
 	app.taskRunsOnce.Do(func() {
 		app.taskRunStore = newTaskRunStore()

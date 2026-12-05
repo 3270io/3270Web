@@ -30,32 +30,30 @@ func TestCanonicalKeyNameFoldsTheSpellings(t *testing.T) {
 	}
 }
 
-// TestRequiresApprovalCatchesEverySpelling is the reason folding exists. The
+// TestDangerousKeyCatchesEverySpelling is the reason folding exists. The
 // regex it replaced matched "pf3" and "pf(3)" and would have missed "PF 3" —
 // which is exactly how a model that has read a screen legend writes it.
-func TestRequiresApprovalCatchesEverySpelling(t *testing.T) {
+func TestDangerousKeyCatchesEverySpelling(t *testing.T) {
 	for _, spelling := range []string{"PF3", "pf3", "PF(3)", "pf( 3 )", "PF 3", "PF03", "clear", "CLEAR"} {
-		if got := RequiresApproval("send_key", map[string]any{"key": spelling}); got == "" {
-			t.Errorf("send_key %q should require approval", spelling)
-		} else if got != spelling {
-			t.Errorf("the reason should quote the caller's spelling %q, got %q", spelling, got)
+		if got := ClassifyToolCall("send_key", map[string]any{"key": spelling}); got != ToolClassDestructive {
+			t.Errorf("send_key %q classified %q, want destructive", spelling, got)
 		}
 	}
 
 	for _, safe := range []string{"Enter", "PF1", "pf12", "Tab", "PA1", "", "  "} {
-		if got := RequiresApproval("send_key", map[string]any{"key": safe}); got != "" {
-			t.Errorf("send_key %q should not require approval, got %q", safe, got)
+		if IsDangerousKey(safe) {
+			t.Errorf("IsDangerousKey(%q) = true", safe)
 		}
 	}
 
-	// Only send_key is classified. Everything else is either read-only or
-	// already gated by a tier.
-	if got := RequiresApproval("write_field", map[string]any{"key": "PF3"}); got != "" {
-		t.Errorf("write_field should not be classified, got %q", got)
+	// Only the key-sending tools look at a key. Everything else keeps its
+	// tier whatever its arguments say.
+	if got := ClassifyToolCall("write_field", map[string]any{"key": "PF3"}); got != ToolClassWrite {
+		t.Errorf("write_field classified %q, want write", got)
 	}
 	// A shape it cannot read is not dangerous — the server rejects it anyway.
-	if got := RequiresApproval("send_key", map[string]any{"key": 3}); got != "" {
-		t.Errorf("a non-string key should not be classified, got %q", got)
+	if got := ClassifyToolCall("send_key", map[string]any{"key": 3}); got != ToolClassWrite {
+		t.Errorf("a non-string key classified %q, want write", got)
 	}
 }
 
@@ -72,9 +70,6 @@ func TestTheFAliasIsTheSameKey(t *testing.T) {
 		}
 	}
 	for _, spelling := range []string{"F3", "f3", "f03", "F03"} {
-		if got := RequiresApproval("send_key", map[string]any{"key": spelling}); got != spelling {
-			t.Errorf("send_key %q should require approval, got %q", spelling, got)
-		}
 		if !IsDangerousKey(spelling) {
 			t.Errorf("IsDangerousKey(%q) = false", spelling)
 		}

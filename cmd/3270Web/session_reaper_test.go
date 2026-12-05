@@ -102,3 +102,47 @@ func TestReapIdleSessions_SkipsActivePlayback(t *testing.T) {
 		t.Fatal("session with active playback was reaped")
 	}
 }
+
+// A debug run paused on a step waits for a person indefinitely, so it must not
+// pin an idle session forever — and reaping the session has to end the run.
+func TestReapIdleSessions_ReapsPausedDebugPlaybackAndStopsIt(t *testing.T) {
+	mh, err := host.NewMockHost("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, sess := newTestAppWithSession(t, mh)
+	sess.LastAccess = time.Now().Add(-3 * time.Hour)
+	playback := &session.WorkflowPlayback{Active: true, Mode: "debug", Paused: true}
+	withSessionLock(sess, func() {
+		sess.Playback = playback
+	})
+
+	app.reapIdleSessions(2 * time.Hour)
+
+	if _, ok := app.SessionManager.GetSession(sess.ID); ok {
+		t.Fatal("idle session with a paused debug run was not reaped")
+	}
+	if !playback.StopRequested {
+		t.Error("the playback was not told to stop when its session was cleaned up")
+	}
+}
+
+// Screen hints are kept per session and have to go when the session does, or
+// the map grows by one entry for every session that ever saved one.
+func TestCleanupSession_DropsChaosScreenHints(t *testing.T) {
+	mh, err := host.NewMockHost("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, sess := newTestAppWithSession(t, mh)
+	app.chaosEngines.upsertScreenHint(sess.ID, "screen-1", chaos.ScreenHint{KnownData: []string{"USER01"}})
+
+	app.cleanupSession(sess)
+
+	app.chaosEngines.mu.Lock()
+	_, kept := app.chaosEngines.screenHints[sess.ID]
+	app.chaosEngines.mu.Unlock()
+	if kept {
+		t.Error("the session's chaos screen hints outlived the session")
+	}
+}

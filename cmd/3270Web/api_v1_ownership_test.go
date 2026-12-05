@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/jnnngs/3270Web/internal/authz"
+	"github.com/jnnngs/3270Web/internal/chaos"
 	"github.com/jnnngs/3270Web/internal/session"
 )
 
@@ -99,6 +100,23 @@ func TestDeleteStillClosesYourOwnSession(t *testing.T) {
 	}
 	if _, ok := app.SessionManager.PeekSession(mine.ID); ok {
 		t.Error("the session survived its owner closing it")
+	}
+}
+
+// Closing a session over the API has to end everything the session owned, the
+// same as closing it in the browser does, not only drop it from the manager.
+func TestDeleteCleansUpPerSessionState(t *testing.T) {
+	app, r := newAuthTestApp(t, "local")
+	alice := addUser(t, app, "alice", authz.RoleUser, false)
+	mine := app.SessionManager.CreateSessionFor(alice.ID, mustMockHost(t))
+	app.chaosEngines.setLoadedRun(mine.ID, &chaos.SavedRun{})
+	token := issueToken(t, app, alice.ID, "ci", nil)
+
+	if w := apiCall(r, http.MethodDelete, "/api/v1/sessions/"+mine.ID, token, ""); w.Code != http.StatusOK {
+		t.Fatalf("delete = %d (%s)", w.Code, w.Body.String())
+	}
+	if _, ok := app.chaosEngines.getLoadedRun(mine.ID); ok {
+		t.Error("the session's loaded chaos run outlived the session")
 	}
 }
 

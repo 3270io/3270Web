@@ -353,7 +353,7 @@ func TestAPITaskCatalogueRoundTripsThroughItself(t *testing.T) {
 	if w := apiRequest(fr, http.MethodPost, "/api/v1/tasks", "tok", exported.Tasks[0]); w.Code != http.StatusOK {
 		t.Fatalf("re-import = %d, body=%s", w.Code, w.Body.String())
 	}
-	again, _ := fresh.taskStore().Find("Account balance enquiry")
+	again, _ := fresh.taskStoreForRequest(nil).Find("Account balance enquiry")
 	if len(again.Steps) != 1 || len(again.Outputs) != 1 || len(again.Parameters) != 1 {
 		t.Errorf("the round trip lost part of the task: %+v", again)
 	}

@@ -124,12 +124,10 @@ type App struct {
 	// they belong to an owner, so the store is opened per data scope in
 	// userdata.go rather than once for the instance.
 	copilotAuthStore *copilot.Store
-	// tasks holds the Guided Business Task catalogue; taskRunStore holds the
-	// in-flight run per session. See tasks.go.
-	tasks         *task.Store
-	taskStoreOnce sync.Once
-	taskRunStore  *taskRunStore
-	taskRunsOnce  sync.Once
+	// taskRunStore holds the in-flight Guided Business Task run per session.
+	// See tasks.go.
+	taskRunStore *taskRunStore
+	taskRunsOnce sync.Once
 	// extensionTaskList holds tasks contributed by installed extensions,
 	// which are read-only and live outside the store's file.
 	extensionTaskList  []task.Task
@@ -1179,7 +1177,10 @@ func (app *App) reapIdleSessions(maxIdle time.Duration) {
 		}
 		playbackActive := false
 		withSessionLock(s, func() {
-			playbackActive = s.Playback != nil && s.Playback.Active
+			// A debug run paused on a step is waiting for a person, and an idle
+			// one is not coming back.
+			playbackActive = s.Playback != nil && s.Playback.Active &&
+				!(s.Playback.Mode == "debug" && s.Playback.Paused)
 		})
 		if playbackActive {
 			continue
@@ -1198,6 +1199,7 @@ func (app *App) cleanupSession(s *session.Session) {
 	if s == nil {
 		return
 	}
+	stopWorkflowPlayback(s)
 	cleanupRecordingFile(s)
 	// The selection screen is a listener this session owns; it has to close
 	// with the session or the port stays bound for the life of the process.
@@ -1210,6 +1212,7 @@ func (app *App) cleanupSession(s *session.Session) {
 	app.chaosEngines.stopSync(s.ID)
 	app.chaosEngines.delete(s.ID)
 	app.chaosEngines.deleteLoadedRun(s.ID)
+	app.chaosEngines.deleteScreenHints(s.ID)
 	app.chaosEngines.clearRemoved(s.ID)
 	if app.profiles != nil {
 		app.profiles.delete(s.ID)
@@ -2325,14 +2328,16 @@ func (app *App) PlayWorkflowHandler(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/")
 		return
 	}
-	playing := false
-	withSessionLock(s, func() {
-		playing = s.Playback != nil && s.Playback.Active
-	})
-	if playing {
+	if !claimPlayback(s, "play") {
 		c.Redirect(http.StatusFound, "/screen")
 		return
 	}
+	started := false
+	defer func() {
+		if !started {
+			releasePlayback(s)
+		}
+	}()
 	workflow, err := workflowFromSessionOrUpload(s, c)
 	if err != nil {
 		c.HTML(http.StatusBadRequest, "error.html", gin.H{"Error": fmt.Sprintf("Load workflow failed: %v", err)})
@@ -2350,9 +2355,10 @@ func (app *App) PlayWorkflowHandler(c *gin.Context) {
 	withSessionLock(s, func() {
 		resetPlaybackSummary(s)
 		s.PlaybackCompletedAt = time.Time{}
-		s.Playback = &session.WorkflowPlayback{StartedAt: time.Now(), Mode: "play", TotalSteps: len(workflow.Steps)}
+		s.Playback = &session.WorkflowPlayback{Active: true, StartedAt: time.Now(), Mode: "play", TotalSteps: len(workflow.Steps)}
 		s.PlaybackEvents = nil
 	})
+	started = true
 	addPlaybackEvent(s, "Playback started (Play mode)")
 	go app.playWorkflow(s, workflow)
 	c.Redirect(http.StatusFound, "/screen")
@@ -2364,14 +2370,16 @@ func (app *App) DebugWorkflowHandler(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/")
 		return
 	}
-	playing := false
-	withSessionLock(s, func() {
-		playing = s.Playback != nil && s.Playback.Active
-	})
-	if playing {
+	if !claimPlayback(s, "debug") {
 		c.Redirect(http.StatusFound, "/screen")
 		return
 	}
+	started := false
+	defer func() {
+		if !started {
+			releasePlayback(s)
+		}
+	}()
 	workflow, err := workflowFromSessionOrUpload(s, c)
 	if err != nil {
 		c.HTML(http.StatusBadRequest, "error.html", gin.H{"Error": fmt.Sprintf("Load workflow failed: %v", err)})
@@ -2389,12 +2397,36 @@ func (app *App) DebugWorkflowHandler(c *gin.Context) {
 	withSessionLock(s, func() {
 		resetPlaybackSummary(s)
 		s.PlaybackCompletedAt = time.Time{}
-		s.Playback = &session.WorkflowPlayback{StartedAt: time.Now(), Mode: "debug", TotalSteps: len(workflow.Steps), Paused: true}
+		s.Playback = &session.WorkflowPlayback{Active: true, StartedAt: time.Now(), Mode: "debug", TotalSteps: len(workflow.Steps), Paused: true}
 		s.PlaybackEvents = nil
 	})
+	started = true
 	addPlaybackEvent(s, "Playback started (Debug mode)")
 	go app.playWorkflow(s, workflow)
 	c.Redirect(http.StatusFound, "/screen")
+}
+
+// claimPlayback marks a replay as running unless one already is, in one step,
+// so two Play requests racing each other cannot both start one.
+func claimPlayback(s *session.Session, mode string) bool {
+	claimed := false
+	withSessionLock(s, func() {
+		if s.Playback != nil && s.Playback.Active {
+			return
+		}
+		s.Playback = &session.WorkflowPlayback{Active: true, StartedAt: time.Now(), Mode: mode}
+		claimed = true
+	})
+	return claimed
+}
+
+// releasePlayback gives back a claim whose replay never started.
+func releasePlayback(s *session.Session) {
+	withSessionLock(s, func() {
+		if s.Playback != nil {
+			s.Playback.Active = false
+		}
+	})
 }
 
 func resetPlaybackSummary(s *session.Session) {
@@ -4437,7 +4469,13 @@ func (app *App) resetSessionHost(c *gin.Context, s *session.Session, hostname st
 	if err := h.Start(); err != nil {
 		return fmt.Errorf("failed to start host connection: %w", err)
 	}
+	var replaced host.Host
 	withSessionLock(s, func() {
+		// Another request may have swapped the host while this one started;
+		// that one is stopped here rather than left running unowned.
+		if s.Host != existing {
+			replaced = s.Host
+		}
 		s.Host = h
 		s.TargetHost = hostName
 		s.TargetPort = port
@@ -4446,6 +4484,9 @@ func (app *App) resetSessionHost(c *gin.Context, s *session.Session, hostname st
 			logger.SetVerboseLogging(s.Prefs.VerboseLogging)
 		}
 	})
+	if replaced != nil {
+		_ = replaced.Stop()
+	}
 	// A placeholder issued while reading the previous host must not resolve
 	// to that host's value on the new one.
 	s.ResetSensitiveTokens()
