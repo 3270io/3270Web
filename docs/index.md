@@ -108,7 +108,7 @@ Eight shorter walk-throughs are on [Demonstration videos](demo-videos.md).
   Point an MCP-capable assistant at a live session you can watch.
 - [**Map an application with AI**](chaos-mode.md)
   Explore every screen and transition, name the business functions, compare environments.
-- [**Record a workflow**](workflow.md)
+- [**Record a screen flow**](workflow.md)
   Click through once and keep a JSON script. [3270Connect](https://3270connect.3270.io) replays it as a volume test.
 - [**Run it for a team**](multi-user.md)
   [Accounts or your identity provider](authentication.md), assigned hosts, rate limits and an audit trail.
