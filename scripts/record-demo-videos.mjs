@@ -407,7 +407,7 @@ const scenarios = {
     }
 
     await setWorkspaceMode(page, 'engineering');
-    await d.caption('Automation', 'An Engineering surface adds recording, replay and chaos exploration.', 800);
+    await d.caption('Automation', 'An Engineering surface adds recording, replay and exploration.', 800);
     await d.click('.appmenu-trigger:has-text("Automation")');
     await d.pause(2600);
     await page.keyboard.press('Escape');
@@ -513,13 +513,13 @@ const scenarios = {
     await d.title('', 'Recorded once, replayed on demand', 'Workflows are JSON — replay them from the REST API too', 2800, { fadeOut: false });
   },
 
-  /* How-to: chaos exploration. Chaos starts the moment it is asked for, so
+  /* How-to: exploration. A short start dialog, then it runs on its own, so
    * the video is mostly footage of it driving the application, with the map
    * opened mid-run to show what it has learned. */
   'howto-chaos': async (page, d) => {
     await connectQuietly(page);
     await setWorkspaceMode(page, 'engineering');
-    await d.title('How to', 'Explore an application with chaos', 'Let 3270Web drive the screens and map what it finds', 2800);
+    await d.title('How to', 'Explore an application', 'Let 3270Web drive the screens and map what it finds', 2800);
 
     await d.caption('Setup', 'Sign on first, so the exploration starts inside the application.', 800);
     await signOn(page, d);
@@ -529,31 +529,34 @@ const scenarios = {
     await d.click('.appmenu-trigger:has-text("Automation")');
     await d.pause(1100);
     await d.click('[data-chaos-start]');
+    await page.waitForSelector('[data-chaos-start-modal]:not([hidden])', { timeout: 8000 });
+    await d.caption('Step 1', 'Set a step limit or keys it must never press — or just start.', 2400);
+    await d.click('[data-chaos-start-confirm]');
     await d.pause(1500);
 
     await d.highlight('[data-active-run-row], [data-active-run-container], [data-active-run-chip]', 6);
-    await d.caption('Running', 'Chaos presses keys and fills fields on its own — the banner counts attempts, screens and transitions.', 3200, { pos: 'bottom' });
+    await d.caption('Running', 'Exploration presses keys and fills fields on its own — the banner counts attempts, screens and transitions.', 3200, { pos: 'bottom' });
     await d.clearHighlight();
     await d.caption('Running', 'Every screen it reaches is added to a live map of the application.', 3600);
     await d.caption('Running', 'It favours keys it has not tried yet, and steers back toward screens with untried actions.', 3600);
 
-    await d.caption('Step 2', 'Open the chaos map to see the structure it has discovered so far.', 900);
+    await d.caption('Step 2', 'Open the screen map to see the structure it has discovered so far.', 900);
     await d.click('.appmenu-trigger:has-text("Automation")');
     await d.pause(1100);
     await d.click('[data-chaos-map-open]');
     await page.waitForSelector('[data-chaos-map-modal]:not([hidden]) .modal-chaos-map', { timeout: 8000 });
-    await d.caption('Chaos map', 'Each discovered screen, its visit count, and hints you can add to steer the run.', 3400);
-    const viewMap = page.locator('[data-chaos-map-modal]:not([hidden]) button:has-text("View map")');
+    await d.caption('Screen map', 'Each discovered screen, its visit count, and hints you can add to steer the run.', 3400);
+    const viewMap = page.locator('[data-chaos-map-modal]:not([hidden]) [data-chaos-map-view]');
     if (await viewMap.count()) {
-      await d.click('[data-chaos-map-modal]:not([hidden]) button:has-text("View map")');
-      // "View map" stacks a second modal (the flow graph) on top of the list.
+      await d.click('[data-chaos-map-modal]:not([hidden]) [data-chaos-map-view]');
+      // "Open flow diagram" stacks a second modal (the flow graph) on top of the list.
       await page.waitForSelector('[data-chaos-flow-modal]:not([hidden])', { timeout: 8000 });
-      await d.caption('Chaos map', 'The same discoveries as a graph — screens and the keys that join them.', 3200);
-      await d.click('[data-chaos-flow-modal]:not([hidden]) button:has-text("Close")');
+      await d.caption('Flow diagram', 'The same discoveries as a graph — screens and the keys that join them.', 3200);
+      await d.click('[data-chaos-flow-modal]:not([hidden]) [data-chaos-flow-close]');
       await d.pause(400);
     }
     // Escape does not dismiss these modals; use their own Close buttons.
-    await d.click('[data-chaos-map-modal]:not([hidden]) button:has-text("Close")');
+    await d.click('[data-chaos-map-modal]:not([hidden]) .modal-close[data-chaos-map-close]');
     await d.pause(600);
 
     await d.caption('Step 3', 'Stop whenever you have seen enough — the run and its map are kept.', 900);
@@ -957,7 +960,7 @@ const scenarios = {
     await signOn(page, d);
     await command(page, d, 'STOCK');
     await waitForTerminalText(page, 'STOCK CATALOGUE');
-    await d.caption('The Pet Store', 'Menus, lists, guarded screens — enough application for chaos and tasks to chew on.', 3000);
+    await d.caption('The Pet Store', 'Menus, lists, guarded screens — enough application for exploration and tasks to chew on.', 3000);
 
     await d.caption('And the games', 'Open a second session and pick a game — Snake, on a 3270.', 1200);
     await d.click('[data-session-new]');
