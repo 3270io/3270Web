@@ -60,7 +60,7 @@ Work the host yourself, ask for what you need in plain English, or let your own 
 <p class="ans s6">They owe <b>£1,284.50</b>. One invoice is overdue: <b>INV-20871</b>, £312.00, 34 days late.</p>
 </div>
 </div>
-<p class="home-stage-note">Sample data from the bundled <a href="sample-apps/">pet store application</a>. The agent shows every key it presses and every field it reads, and waits for approval before it changes anything.</p>
+<p class="home-stage-note">Sample data from the bundled <a href="sample-apps/">pet store application</a>. The agent shows every key it presses and every field it reads, so keep your assistant's tool-approval prompt on and nothing changes on the host without your say-so.</p>
 
 <div class="home-free" markdown>
 <div markdown>
