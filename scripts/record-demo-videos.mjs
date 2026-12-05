@@ -945,11 +945,12 @@ const scenarios = {
     await openConnectPage(page);
     await d.title('In the box', 'Eight TN3270 sample hosts', 'A retail system, test apps and games — no mainframe needed', 2800);
 
-    await d.caption('Pick one', '3270Web starts these itself: pick one from the connect page.', 1000);
-    await d.click('button:has-text("Start sample app")');
+    await d.caption('Pick one', '3270Web starts these itself: Other samples on the connect page.', 1000);
+    await d.click('[data-open-sample-modal]');
+    await page.waitForSelector('[data-sample-modal]:not([hidden])', { timeout: 8000 });
     await d.pause(1500);
     await d.caption('The line-up', 'A full retail back office, three focused test apps, and four games.', 2600);
-    await page.keyboard.press('Escape');
+    await d.click('[data-sample-close]');
     await d.pause(400);
 
     await d.caption('The Pet Store', 'The default: a complete retail system with counter, back office and reports.', 900);
