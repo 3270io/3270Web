@@ -881,6 +881,87 @@
   // keyboard trap described at installTerminalFocusLock's focusin handler).
   var lastPointerDownAt = 0;
 
+  // The device's own keyboard belongs to a finger on a field, and to nothing
+  // else.
+  //
+  // Every other way focus reaches a screen field is the terminal putting the
+  // caret back: the focus lock after a key press, the refocus after a refresh,
+  // Tab and the arrows. On a phone each of those is a focus() on a text input,
+  // and that is what raises the software keyboard — over the terminal, and over
+  // the on-screen keys the operator was using so that they would not need it.
+  // inputmode="none" keeps the focus, the caret and the key routing and
+  // withholds only the keyboard.
+  //
+  // Left alone when the operator tapped a field themselves, and when the
+  // keyboard is already up: someone typing on it and pressing Enter on the key
+  // bar has asked for it, and closing it every screen would be worse than the
+  // thing this fixes. The tap puts the field's own inputmode back first, so
+  // the browser opens the keyboard it would have opened anyway.
+  //
+  // shortcut: "already up" is the visual-viewport height heuristic touch.js
+  // uses to dock the bar. A pinch-zoomed page reads as keyboard-up, which errs
+  // towards leaving the keyboard alone; replace it if that ever matters.
+  function installSoftKeyboardGuard() {
+    if (!window.matchMedia || !window.matchMedia("(pointer: coarse)").matches) {
+      return;
+    }
+    var allowKeyboard = true;
+
+    function isScreenField(el) {
+      return isEditableTarget(el) && !!el.closest(".screen-container");
+    }
+
+    function restoreInputMode(el) {
+      if (el.dataset.inputmodeWas === undefined) {
+        return;
+      }
+      if (el.dataset.inputmodeWas) {
+        el.setAttribute("inputmode", el.dataset.inputmodeWas);
+      } else {
+        el.removeAttribute("inputmode");
+      }
+      delete el.dataset.inputmodeWas;
+    }
+
+    document.addEventListener(
+      "pointerdown",
+      function (event) {
+        var target = event.target;
+        var onField = isScreenField(target);
+        if (onField) {
+          restoreInputMode(target);
+        }
+        var vv = window.visualViewport;
+        var keyboardUp = !!vv && window.innerHeight - vv.height - vv.offsetTop > 100;
+        allowKeyboard = onField || keyboardUp;
+      },
+      true
+    );
+
+    document.addEventListener(
+      "focusin",
+      function (event) {
+        var target = event.target;
+        if (!isScreenField(target)) {
+          return;
+        }
+        // A field suppressed on an earlier visit, reached again now that the
+        // operator is typing: it has to give the keyboard back, or moving onto
+        // it with Tab would close the keyboard under them.
+        if (allowKeyboard) {
+          restoreInputMode(target);
+          return;
+        }
+        if (target.dataset.inputmodeWas !== undefined) {
+          return;
+        }
+        target.dataset.inputmodeWas = target.getAttribute("inputmode") || "";
+        target.setAttribute("inputmode", "none");
+      },
+      true
+    );
+  }
+
   function installTerminalFocusLock() {
     document.addEventListener(
       "pointerdown",
@@ -3585,6 +3666,7 @@
     initKeypadVisibilityToggle();
     initKeypadAutoScale();
     installTerminalFocusLock();
+    installSoftKeyboardGuard();
     renderOIA();
 
     var sizeSlider = document.querySelector("[data-terminal-size-slider]");

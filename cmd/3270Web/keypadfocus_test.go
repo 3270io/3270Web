@@ -75,3 +75,52 @@ func TestTerminalFocusLockRefusesMouseDownAsWellAsPointerDown(t *testing.T) {
 		}
 	}
 }
+
+// Tapping an on-screen key must not raise the phone's own keyboard.
+//
+// The terminal's fields are real text inputs, and the terminal puts the caret
+// back in one after every key press and every screen refresh. On a touch
+// device a focus() on a text input is what opens the software keyboard, so an
+// operator working the on-screen keypad or the quick-key bar — precisely so
+// they would not need the device's keyboard — had it cover the terminal on
+// every press. inputmode="none" keeps the focus, the caret and the key routing
+// and withholds only the keyboard; the guard applies it to focus the terminal
+// places itself and takes it off again when a finger lands on the field.
+//
+// Asserted against the source for the usual reason: nothing fails when it is
+// dropped, and the next person to notice is holding a tablet.
+func TestScriptedFocusDoesNotRaiseTheSoftwareKeyboard(t *testing.T) {
+	keyboard := staticSource(t, "keyboard.js")
+
+	start := strings.Index(keyboard, "function installSoftKeyboardGuard")
+	if start < 0 {
+		t.Fatal("keyboard.js has no installSoftKeyboardGuard; refocusing the terminal after an on-screen key opens the device keyboard")
+	}
+	guard := keyboard[start:]
+	if end := strings.Index(guard, "\n  }\n"); end > 0 {
+		guard = guard[:end]
+	}
+
+	for _, want := range []string{
+		`(pointer: coarse)`, // only touch devices; a desktop keeps its inputs as rendered
+		`"pointerdown"`,     // a finger on a field is the operator asking for the keyboard
+		`"focusin"`,         // everything else that lands focus in a field is the terminal's own
+		`"none"`,
+	} {
+		if !strings.Contains(guard, want) {
+			t.Errorf("installSoftKeyboardGuard does not contain %s", want)
+		}
+	}
+
+	// A field suppressed on an earlier visit must give the keyboard back when
+	// focus reaches it while the operator is typing — Tab onto it, say — or the
+	// keyboard closes under them. That is a restore on the focusin path as well
+	// as on the tap path: the helper, plus a call from each.
+	if n := strings.Count(guard, "restoreInputMode("); n < 3 {
+		t.Errorf("installSoftKeyboardGuard restores a suppressed field's input mode in %d place(s); both the tap path and the keyboard-allowed focus path need it", n-1)
+	}
+
+	if !strings.Contains(keyboard, "installSoftKeyboardGuard();") {
+		t.Error("keyboard.js defines installSoftKeyboardGuard but never calls it")
+	}
+}
