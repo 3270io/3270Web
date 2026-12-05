@@ -346,3 +346,26 @@ func TestChaosSeedFromRecordingMarksSensitiveFillsHidden(t *testing.T) {
 		t.Errorf("the seed lost the recorded value: %v", got)
 	}
 }
+
+// Known data is where a sign-on password is usually supplied. The operator's
+// report shows it; the report an assistant tool asks for (?masked=true) goes
+// to the model and must not.
+func TestChaosReportForToolsWithholdsKnownData(t *testing.T) {
+	app, r, sessID := setupChaosEndpointsApp(t)
+	app.chaosEngines.setLoadedRun(sessID, &chaos.SavedRun{
+		SavedRunMeta: chaos.SavedRunMeta{ID: "secrets-run", StepsRun: 6, Transitions: 1, UniqueScreens: 2},
+		MindMap:      secretsMindMap(),
+	})
+	app.chaosEngines.upsertScreenHint(sessID, "signon", chaos.ScreenHint{KnownData: []string{secretPassword}})
+
+	if report := chaosRequest(r, http.MethodPost, "/chaos/report", nil, sessID).Body.String(); !strings.Contains(report, secretPassword) {
+		t.Fatal("the operator's report should still show the known data it was given")
+	}
+	report := chaosRequest(r, http.MethodPost, "/chaos/report?masked=true", nil, sessID).Body.String()
+	if strings.Contains(report, secretPassword) {
+		t.Error("the report for a tool carries the supplied sign-on data")
+	}
+	if !strings.Contains(report, "1 value(s) withheld") {
+		t.Error("the report for a tool should say that known data was withheld")
+	}
+}

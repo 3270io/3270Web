@@ -311,7 +311,7 @@
             return res.data;
         },
         async chaos_report(_args, ctx) {
-            const resp = await fetch("/chaos/report", {
+            const resp = await fetch("/chaos/report?masked=true", {
                 method: "POST",
                 credentials: "same-origin",
                 headers: requestHeaders(),
@@ -367,7 +367,7 @@
             return res.data;
         },
         async chaos_export_workflow(_args, ctx) {
-            const res = await postJSON("/chaos/export", {}, ctx);
+            const res = await postJSON("/chaos/export?masked=true", {}, ctx);
             if (!res.ok) return { error: res.error };
             return { workflow: res.data };
         },

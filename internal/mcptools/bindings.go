@@ -164,7 +164,7 @@ func bindings() map[string]Tool {
 			Tier: TierRead, NeedsSession: true,
 			Handle: func(c Call) (string, error) {
 				// Returns markdown, not JSON.
-				return passthrough(c, http.MethodPost, sessionPath(c.SessionID, "/chaos/report"), nil, map[string]any{})
+				return passthrough(c, http.MethodPost, sessionPath(c.SessionID, "/chaos/report"), maskedQuery, map[string]any{})
 			},
 		},
 		"chaos_insights": {
@@ -210,7 +210,7 @@ func bindings() map[string]Tool {
 		"chaos_export_workflow": {
 			Tier: TierRead, NeedsSession: true,
 			Handle: func(c Call) (string, error) {
-				return passthrough(c, http.MethodPost, sessionPath(c.SessionID, "/chaos/export"), nil, c.Args)
+				return passthrough(c, http.MethodPost, sessionPath(c.SessionID, "/chaos/export"), maskedQuery, c.Args)
 			},
 		},
 
@@ -538,6 +538,10 @@ func summariseSnapshots(body []byte) (string, error) {
 	}
 	return b.String(), nil
 }
+
+// maskedQuery asks an export or report for the form with hidden-field values
+// and supplied sign-on data masked: a tool's output goes to the model.
+var maskedQuery = url.Values{"masked": {"true"}}
 
 // passthrough performs a request and returns its body as the model sees it.
 //
