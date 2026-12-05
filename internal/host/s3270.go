@@ -37,8 +37,9 @@ type S3270 struct {
 	verboseLogging bool
 	// transferring marks the one operation that holds mu for minutes rather
 	// than milliseconds, so callers a person is waiting on can decline to queue
-	// behind it. See lockForInteraction.
-	transferring atomic.Bool
+	// behind it. See lockForInteraction. A count, because a second transfer
+	// queued behind the first must not be unmarked when the first ends.
+	transferring atomic.Int32
 
 	connectStart    time.Time
 	connectDuration time.Duration
@@ -460,7 +461,7 @@ func (h *S3270) GetScreenSnapshot() *Screen {
 // it cost twenty-eight of every twenty-nine of them. Ordinary callers queue on
 // the lock and are dealt with in turn; only the long hold is special-cased.
 func (h *S3270) lockForInteraction() error {
-	if h.transferring.Load() {
+	if h.transferring.Load() > 0 {
 		return errSessionBusy
 	}
 	h.mu.Lock()

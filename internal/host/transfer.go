@@ -224,8 +224,8 @@ func (h *S3270) Transfer(opts TransferOptions) (string, error) {
 	// Marked before the lock is taken, so a screen read arriving between the two
 	// is told the session is busy rather than joining a queue that will not move
 	// for half an hour. See lockForInteraction.
-	h.transferring.Store(true)
-	defer h.transferring.Store(false)
+	h.transferring.Add(1)
+	defer h.transferring.Add(-1)
 
 	h.mu.Lock()
 	defer h.mu.Unlock()
