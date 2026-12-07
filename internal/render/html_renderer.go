@@ -615,22 +615,23 @@ func (r *HtmlRenderer) writeInt(sb *strings.Builder, n int) {
 	sb.Write(strconv.AppendInt(buf[:0], int64(n), 10))
 }
 
+// trimFieldVal strips trailing NULs, spaces, and prompt underscores from an
+// input field value while keeping leading spaces intact. On a 3270 screen,
+// leading spaces inside a non-empty field are significant column positions
+// (for example, ISPF 3.4 dataset rows with a leading line-command area or
+// fixed-column ISPF Edit lines such as HLASM and COBOL). A field containing
+// only NULs, spaces, or underscores still reduces to "".
 func (r *HtmlRenderer) trimFieldVal(s string) string {
-	start := 0
-	for start < len(s) {
-		c := s[start]
-		if c != 0 && c != ' ' && c != '_' {
-			break
-		}
-		start++
-	}
 	end := len(s)
-	for end > start {
+	for end > 0 {
 		c := s[end-1]
 		if c != 0 && c != ' ' && c != '_' {
 			break
 		}
 		end--
 	}
-	return s[start:end]
+	if end == 0 {
+		return ""
+	}
+	return s[:end]
 }
