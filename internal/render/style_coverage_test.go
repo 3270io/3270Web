@@ -70,6 +70,15 @@ func TestEveryAttributeClassTheRendererEmitsIsStyled(t *testing.T) {
 	}
 }
 
+func TestRichInputOverlayClassesAreStyled(t *testing.T) {
+	css := readStylesheet(t)
+	for _, class := range []string{"input-rich-wrap", "input-rich-paint", "input-rich-overlay"} {
+		if !strings.Contains(css, "."+class) {
+			t.Errorf("the renderer emits %q and the stylesheet does not define it", class)
+		}
+	}
+}
+
 // Reverse video swaps the ink and the ground. Writing that as
 // "background-color: currentColor" alongside a colour on the same rule makes
 // the two cancel: currentColor is the element's own colour, which that rule

@@ -265,6 +265,33 @@ func (r *HtmlRenderer) createHtmlInput(sb *strings.Builder, f *host.Field, id, v
 		dataY += lineNum
 	}
 
+	var richRuns []host.AttrRun
+	if !f.IsHidden() && lineNum == -1 {
+		if runs := f.AttrRuns(); len(runs) > 1 {
+			richRuns = runs
+		}
+	}
+	if len(richRuns) > 0 {
+		sb.WriteString(`<span class="input-rich-wrap" style="width: `)
+		r.writeInt(sb, width)
+		sb.WriteString(`ch; max-width: `)
+		r.writeInt(sb, width)
+		sb.WriteString(`ch;"><span class="input-rich-paint" aria-hidden="true">`)
+		for _, run := range richRuns {
+			needSpan := r.needSpanRun(f, run)
+			if needSpan {
+				sb.WriteString(`<span class="`)
+				r.writeProtectedFieldClass(sb, f, run)
+				sb.WriteString(`">`)
+			}
+			r.writeEscaped(sb, run.Text)
+			if needSpan {
+				sb.WriteString("</span>")
+			}
+		}
+		sb.WriteString(`</span>`)
+	}
+
 	sb.WriteString(`<input type="`)
 	sb.WriteString(inputType)
 	sb.WriteString(`" name="field_`)
@@ -277,6 +304,9 @@ func (r *HtmlRenderer) createHtmlInput(sb *strings.Builder, f *host.Field, id, v
 	}
 	sb.WriteString(`" class="`)
 	sb.WriteString(class)
+	if len(richRuns) > 0 {
+		sb.WriteString(" input-rich-overlay")
+	}
 	r.writeFieldColorAndHighlightClasses(sb, f)
 	sb.WriteString(`" value="`)
 	r.writeEscaped(sb, val)
@@ -319,6 +349,9 @@ func (r *HtmlRenderer) createHtmlInput(sb *strings.Builder, f *host.Field, id, v
 		sb.WriteString(` data-autoskip="1"`)
 	}
 	sb.WriteString(` autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />`)
+	if len(richRuns) > 0 {
+		sb.WriteString(`</span>`)
+	}
 }
 
 func (r *HtmlRenderer) writeEscaped(sb *strings.Builder, s string) {
