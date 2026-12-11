@@ -49,3 +49,7 @@
 ## 2026-10-02 - [Fprintf Per Cell Into a Hash Is Slower Than Building the Buffer]
 **Learning:** `chaos.hashScreen` runs on every chaos step and wrote each of the 1,920 screen cells to the SHA-256 with `fmt.Fprintf(h, "%c", ch)`. Each call goes through the `io.Writer` interface and the formatter, which made it ~8x slower than the hashing itself needs to be. Mind-map area ids are persisted, so the bytes hashed must not change.
 **Action:** Append the cells to one preallocated `[]byte` (`utf8.AppendRune` matches `%c`, including U+FFFD for invalid runes; guard the ASCII fast path with `ch >= 0`) and call `sha256.Sum256` once. 185us -> 22us per 80x24 screen, identical hashes (pinned against a reference copy in the test).
+
+## 2026-12-11 - [gin's Static Handler Sets a Provisional 404 First]
+**Learning:** Nothing served by 3270Web was compressed. When I wrapped `c.Writer` to gzip `/static/`, nothing got compressed at first. gin's `OnlyFilesFS` static handler calls `WriteHeader(404)` before `http.FileServer` writes the real 200. A wrapper that decided in `WriteHeader` locked in the 404.
+**Action:** In a response wrapper under gin, decide at the first body `Write` using `Status()`, not in `WriteHeader`. Compress only `/static/`, because pages carry CSRF tokens.
