@@ -373,3 +373,28 @@ func TestHLLAPIOnDisconnectedSessionReportsNotConnected(t *testing.T) {
 		t.Errorf("rc = %d, want %d", rc, hllapiNotConnected)
 	}
 }
+
+// The hidden field's characters are still in the buffer s3270 hands over, so
+// copying or searching the whole presentation space must not reach them
+// either: otherwise function 5 reads the password back and function 6 tests
+// guesses against it.
+func TestHLLAPICopyAndSearchPresentationSpaceRedactHiddenFields(t *testing.T) {
+	_, _, mock, call := hllapiSetup(t)
+	_ = mock.WriteStringAt(2, 20, "hunter2")
+	hidden := host.NewField(mock.Screen, host.AttrDisp1|host.AttrDisp2, 20, 2, 29, 2, 0, 0)
+	mock.Screen.Fields = []*host.Field{hidden}
+
+	for _, req := range []string{`{"function":5}`, `{"function":8,"position":161,"length":80}`} {
+		body := decodeBody(t, call(req))
+		data, _ := body["data"].(string)
+		if strings.Contains(data, "hunter2") {
+			t.Errorf("%s returned a hidden field's contents: %q", req, data)
+		}
+		if !strings.Contains(data, "CUSTOMER NUMBER") {
+			t.Errorf("%s lost the visible text: %q", req, data)
+		}
+	}
+	if rc := rcOf(t, call(`{"function":6,"text":"hunter2"}`)); rc != hllapiNotFound {
+		t.Errorf("searching for a hidden field's contents: rc = %d, want %d", rc, hllapiNotFound)
+	}
+}
