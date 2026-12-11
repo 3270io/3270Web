@@ -148,7 +148,7 @@
 
   function load() {
     setStatus('');
-    fetch('/api/admin/audit?limit=500', {
+    return fetch('/api/admin/audit?limit=500', {
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
       credentials: 'same-origin'
     }).then(function (response) {
@@ -169,7 +169,20 @@
   if (filterEl) filterEl.addEventListener('input', render);
   if (onlyEl) onlyEl.addEventListener('change', render);
   var refresh = document.querySelector('[data-audit-refresh]');
-  if (refresh) refresh.addEventListener('click', load);
+  if (refresh) {
+    refresh.addEventListener('click', function () {
+      if (refresh.disabled) return;
+      var originalHtml = refresh.innerHTML;
+      refresh.disabled = true;
+      refresh.setAttribute('aria-busy', 'true');
+      refresh.innerHTML = '<span class="spinner" aria-hidden="true"></span> Refreshing…';
+      load().finally(function () {
+        refresh.innerHTML = originalHtml;
+        refresh.disabled = false;
+        refresh.removeAttribute('aria-busy');
+      });
+    });
+  }
 
   load();
 })();
