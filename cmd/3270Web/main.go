@@ -718,6 +718,15 @@ func main() {
 	srv := &http.Server{
 		Addr:    addr,
 		Handler: r,
+		// Bound how long a client may take to send the request headers. The
+		// stdlib default is zero, which is unbounded: a slow client dripping
+		// a byte at a time holds a connection — and the goroutine behind it —
+		// indefinitely, and enough of those in parallel is a Slowloris
+		// exhaustion of this server by somebody who never completes a request.
+		// Only the headers are capped: streaming responses (screen updates
+		// over SSE) and large uploads under MaxBodySizeMiddleware both run on
+		// after the handler has started, so neither is affected.
+		ReadHeaderTimeout: 30 * time.Second,
 	}
 
 	go func() {
