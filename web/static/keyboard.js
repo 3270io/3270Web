@@ -714,6 +714,10 @@
   }
 
   function isModalOpen() {
+    // Naming a session tab: what is typed is the name, until it is saved.
+    if (document.querySelector(".session-tab-rename")) {
+      return true;
+    }
     var selectors = [
       "[data-settings-modal]",
       "[data-logs-modal]",
@@ -2093,7 +2097,7 @@
     // opens it. Without this the default keymap claims the arrows first — it
     // binds them to cursor movement, which it does wherever focus happens to
     // be — and the menu can only be opened with a mouse.
-    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-app-menu]")) {
+    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-app-menu], [data-session-tabs]")) {
       return;
     }
 
@@ -3668,6 +3672,21 @@
     installTerminalFocusLock();
     installSoftKeyboardGuard();
     renderOIA();
+
+    // When an operator edits a multi-colour unprotected field (e.g. ISPF Edit
+    // with syntax highlighting), hide its static AttrRuns paint layer so the
+    // live <input> text takes over without doubled glyphs until the next host
+    // repaint.
+    document.addEventListener("input", function (event) {
+      var target = event.target;
+      if (!target || !target.classList || !target.classList.contains("input-rich-overlay")) {
+        return;
+      }
+      var wrap = typeof target.closest === "function" ? target.closest(".input-rich-wrap") : null;
+      if (wrap) {
+        wrap.classList.add("is-edited");
+      }
+    });
 
     var sizeSlider = document.querySelector("[data-terminal-size-slider]");
     if (sizeSlider) {

@@ -49,10 +49,33 @@
   // action's: an Enter or Space pressed by reflex as the dialog appears must
   // keep the session, not end it. (This used to focus the confirm button, which
   // made it the only destructive confirmation that did.)
+  // ask() borrows this dialog for another question of the same shape: a title,
+  // a consequence, and an action that is not the default. `pending` is what
+  // the confirm button then runs instead of posting to /disconnect.
+  const title = modal.querySelector('#disconnect-modal-title');
+  const confirmButton = modal.querySelector('[data-disconnect-confirm]');
+  const confirmForm = confirmButton.closest('form');
+  const headerClose = modal.querySelector('.modal-close');
+  let pending = null;
+
+  const ask = (options) => {
+    openModal();
+    title.textContent = options.title;
+    description.textContent = options.text;
+    confirmButton.textContent = options.confirm;
+    // "Close" beside "Close session" reads as the same thing.
+    headerClose.hidden = true;
+    pending = options.onConfirm;
+  };
+
   const openModal = (event) => {
     if (event) {
       event.preventDefault();
     }
+    pending = null;
+    headerClose.hidden = false;
+    title.textContent = 'Disconnect';
+    confirmButton.textContent = 'Disconnect';
     describe();
     modal.hidden = false;
     if (window.ThreeSeventyWeb && window.ThreeSeventyWeb.pushModal) {
@@ -72,6 +95,19 @@
   };
 
   trigger.addEventListener('click', openModal);
+
+  confirmForm.addEventListener('submit', (event) => {
+    if (!pending) {
+      return;
+    }
+    event.preventDefault();
+    const run = pending;
+    closeModal();
+    run();
+  });
+
+  window.ThreeSeventyWeb = window.ThreeSeventyWeb || {};
+  window.ThreeSeventyWeb.askBeforeEnding = ask;
 
   closeButtons.forEach((button) => {
     button.addEventListener('click', closeModal);

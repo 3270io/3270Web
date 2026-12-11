@@ -2187,6 +2187,47 @@ pre, pre input, textarea {
   -webkit-text-security: disc;
 }
 
+/* Unprotected fields carrying per-character 3270 extended attributes (e.g.
+   ISPF Edit syntax highlighting: HI ASM, HI JCL, HI COBOL). A single HTML
+   <input> can only take one foreground colour, so the renderer paints the
+   host's AttrRuns underneath and overlays a transparent <input>. Once the
+   operator edits the field, keyboard.js adds .is-edited so the live input
+   text takes over cleanly until the host repaints the screen. */
+.input-rich-wrap {
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+  height: var(--terminal-cell-size);
+  line-height: var(--terminal-cell-size);
+}
+
+.input-rich-paint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  white-space: pre;
+  overflow: hidden;
+  height: var(--terminal-cell-size);
+  line-height: var(--terminal-cell-size);
+}
+
+.input-rich-wrap > input.input-rich-overlay {
+  position: relative;
+  z-index: 1;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background: transparent;
+}
+
+.input-rich-wrap.is-edited > .input-rich-paint {
+  display: none;
+}
+
+.input-rich-wrap.is-edited > input.input-rich-overlay {
+  color: var(--term-ink, var(--accent));
+  -webkit-text-fill-color: currentColor;
+}
+
 .h3270-intensified,
 .color-intensified {
   --term-ink: var(--accent-2);

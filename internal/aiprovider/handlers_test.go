@@ -5,11 +5,15 @@ package aiprovider
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -342,5 +346,34 @@ func TestChatProxiesAnthropicThroughTheTranslator(t *testing.T) {
 	}
 	if !strings.Contains(out, "[DONE]") {
 		t.Errorf("translated stream did not terminate with [DONE]:\n%s", out)
+	}
+}
+
+// A Copilot model GitHub has retired is replaced, and everything that reports
+// the model agrees on the replacement; one still offered is left alone.
+func TestModelsReplacesARetiredCopilotModel(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"data":[
+		 {"id":"current","model_picker_enabled":true,"capabilities":{"type":"chat","supports":{"tool_calls":true}}},
+		 {"id":"chosen","model_picker_enabled":true,"capabilities":{"type":"chat","supports":{"tool_calls":true}}}]}`)
+	}))
+	defer upstream.Close()
+	dir := t.TempDir()
+	auth := fmt.Sprintf(`{"oauth":"o","copilotToken":"t","copilotExpires":%d,"apiEndpoint":%q}`,
+		time.Now().Add(time.Hour).UnixMilli(), upstream.URL)
+	if err := os.WriteFile(filepath.Join(dir, "copilot-auth-"+testIdentityID+".json"), []byte(auth), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := gin.New()
+	NewHandlers(NewConfigStore(dir), copilot.NewAuthStore(dir)).Register(r)
+
+	for saved, want := range map[string]string{"retired": "current", "chosen": "chosen"} {
+		doJSON(t, r, "POST", "/api/ai/config", `{"provider":"github-copilot","model":"`+saved+`"}`)
+		for _, path := range []string{"/api/ai/models", "/api/ai/status", "/api/ai/tools"} {
+			if _, body := doJSON(t, r, "GET", path, ""); body["model"] != want {
+				t.Errorf("saved %s: %s model = %v, want %s", saved, path, body["model"], want)
+			}
+		}
 	}
 }

@@ -3,13 +3,15 @@
 package assets
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
 )
 
-//go:generate go-bindata -pkg assets -o bindata.go -prefix ../../s3270-bin ../../s3270-bin/...
+//go:generate go-bindata -pkg assets -o bindata.go -mode 493 -prefix ../../s3270-bin ../../s3270-bin/...
 
 // ExtractS3270 writes the embedded s3270 binary for the current platform to a temp location.
 func ExtractS3270() (string, error) {
@@ -17,19 +19,35 @@ func ExtractS3270() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return extract(assetName)
+}
 
+// ExtractPr3287 writes the embedded pr3287 to a temp location. Only Windows
+// has one; elsewhere it comes from the system's own packages.
+func ExtractPr3287() (string, error) {
+	if runtime.GOOS != "windows" {
+		return "", fmt.Errorf("no embedded pr3287 for %s", runtime.GOOS)
+	}
+	return extract("pr3287.exe")
+}
+
+func extract(assetName string) (string, error) {
 	data, err := Asset(assetName)
 	if err != nil {
 		return "", fmt.Errorf("embedded binary %q could not be loaded: %w", assetName, err)
 	}
 
-	cacheDir := filepath.Join(os.TempDir(), "3270Web")
+	// Named for its contents: a new version must not be taken for the old one,
+	// and may not be able to overwrite it while another copy of 3270Web is
+	// running it.
+	sum := sha256.Sum256(data)
+	cacheDir := filepath.Join(os.TempDir(), "3270Web", fmt.Sprintf("%x", sum[:6]))
 	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
 		return "", err
 	}
 
 	outPath := filepath.Join(cacheDir, assetName)
-	if info, err := os.Stat(outPath); err == nil && info.Size() == int64(len(data)) {
+	if existing, err := os.ReadFile(outPath); err == nil && bytes.Equal(existing, data) {
 		return outPath, nil
 	}
 

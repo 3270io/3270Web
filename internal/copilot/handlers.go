@@ -282,7 +282,7 @@ func (h *Handlers) Models(c *gin.Context) {
 		return
 	}
 	ids, err := ia.client.ListModels(c.Request.Context())
-	if err != nil {
+	if err != nil || len(ids) == 0 {
 		c.JSON(http.StatusOK, gin.H{"models": SupportedModels})
 		return
 	}

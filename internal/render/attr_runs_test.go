@@ -103,4 +103,54 @@ func TestInputFieldTakesTheAttributesAtItsFirstPosition(t *testing.T) {
 	if !strings.Contains(out, "color-input color-yellow") {
 		t.Errorf("expected the input to take the character attribute, got:\n%s", out)
 	}
+	if strings.Contains(out, "input-rich-wrap") {
+		t.Errorf("single-attribute input should not emit a rich overlay wrapper, got:\n%s", out)
+	}
+}
+
+// When the host applies multiple per-character extended attributes inside a
+// single unprotected field (for example, ISPF Edit HI ASM / HI JCL syntax
+// highlighting), the renderer paints each AttrRun under a transparent input
+// overlay so all colours remain visible instead of collapsing to the first
+// character's attribute.
+func TestInputFieldWithMultipleAttrRunsRendersColorOverlay(t *testing.T) {
+	s := buildScreen("LBL  LR  *REM", []host.CellAttr{
+		{Color: host.AttrColGreen}, {Color: host.AttrColGreen}, {Color: host.AttrColGreen},
+		{Color: host.AttrColGreen}, {Color: host.AttrColGreen},
+		{Color: host.AttrColRed}, {Color: host.AttrColRed},
+		{Color: host.AttrColGreen}, {Color: host.AttrColGreen},
+		{Color: host.AttrColTurquoise}, {Color: host.AttrColTurquoise}, {Color: host.AttrColTurquoise}, {Color: host.AttrColTurquoise},
+	})
+	f := host.NewField(s, 0, 1, 0, 13, 0, host.AttrColDefault, host.AttrEhDefault)
+	s.Fields = []*host.Field{f}
+
+	out := NewHtmlRenderer().Render(s, "/submit", "")
+
+	for _, want := range []string{
+		`<span class="input-rich-wrap" style="width: 13ch; max-width: 13ch;">`,
+		`<span class="input-rich-paint" aria-hidden="true">`,
+		`<span class="color-green">LBL  </span>`,
+		`<span class="color-red">LR</span>`,
+		`<span class="color-turquoise">*REM</span>`,
+		`class="color-input input-rich-overlay color-green"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output missing %q\n%s", want, out)
+		}
+	}
+}
+
+// Hidden input fields (passwords) must never emit a visible AttrRuns backdrop.
+func TestHiddenInputFieldNeverRendersRichOverlay(t *testing.T) {
+	s := buildScreen("SECRET", []host.CellAttr{
+		{Color: host.AttrColGreen}, {Color: host.AttrColGreen}, {Color: host.AttrColGreen},
+		{Color: host.AttrColRed}, {Color: host.AttrColRed}, {Color: host.AttrColRed},
+	})
+	f := host.NewField(s, 0x0C, 1, 0, 6, 0, host.AttrColDefault, host.AttrEhDefault)
+	s.Fields = []*host.Field{f}
+
+	out := NewHtmlRenderer().Render(s, "/submit", "")
+	if strings.Contains(out, "input-rich-wrap") || strings.Contains(out, "input-rich-paint") {
+		t.Errorf("hidden input must not emit rich paint overlay, got:\n%s", out)
+	}
 }

@@ -265,6 +265,33 @@ func (r *HtmlRenderer) createHtmlInput(sb *strings.Builder, f *host.Field, id, v
 		dataY += lineNum
 	}
 
+	var richRuns []host.AttrRun
+	if !f.IsHidden() && lineNum == -1 {
+		if runs := f.AttrRuns(); len(runs) > 1 {
+			richRuns = runs
+		}
+	}
+	if len(richRuns) > 0 {
+		sb.WriteString(`<span class="input-rich-wrap" style="width: `)
+		r.writeInt(sb, width)
+		sb.WriteString(`ch; max-width: `)
+		r.writeInt(sb, width)
+		sb.WriteString(`ch;"><span class="input-rich-paint" aria-hidden="true">`)
+		for _, run := range richRuns {
+			needSpan := r.needSpanRun(f, run)
+			if needSpan {
+				sb.WriteString(`<span class="`)
+				r.writeProtectedFieldClass(sb, f, run)
+				sb.WriteString(`">`)
+			}
+			r.writeEscaped(sb, run.Text)
+			if needSpan {
+				sb.WriteString("</span>")
+			}
+		}
+		sb.WriteString(`</span>`)
+	}
+
 	sb.WriteString(`<input type="`)
 	sb.WriteString(inputType)
 	sb.WriteString(`" name="field_`)
@@ -277,6 +304,9 @@ func (r *HtmlRenderer) createHtmlInput(sb *strings.Builder, f *host.Field, id, v
 	}
 	sb.WriteString(`" class="`)
 	sb.WriteString(class)
+	if len(richRuns) > 0 {
+		sb.WriteString(" input-rich-overlay")
+	}
 	r.writeFieldColorAndHighlightClasses(sb, f)
 	sb.WriteString(`" value="`)
 	r.writeEscaped(sb, val)
@@ -319,6 +349,9 @@ func (r *HtmlRenderer) createHtmlInput(sb *strings.Builder, f *host.Field, id, v
 		sb.WriteString(` data-autoskip="1"`)
 	}
 	sb.WriteString(` autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" />`)
+	if len(richRuns) > 0 {
+		sb.WriteString(`</span>`)
+	}
 }
 
 func (r *HtmlRenderer) writeEscaped(sb *strings.Builder, s string) {
@@ -615,22 +648,23 @@ func (r *HtmlRenderer) writeInt(sb *strings.Builder, n int) {
 	sb.Write(strconv.AppendInt(buf[:0], int64(n), 10))
 }
 
+// trimFieldVal strips trailing NULs, spaces, and prompt underscores from an
+// input field value while keeping leading spaces intact. On a 3270 screen,
+// leading spaces inside a non-empty field are significant column positions
+// (for example, ISPF 3.4 dataset rows with a leading line-command area or
+// fixed-column ISPF Edit lines such as HLASM and COBOL). A field containing
+// only NULs, spaces, or underscores still reduces to "".
 func (r *HtmlRenderer) trimFieldVal(s string) string {
-	start := 0
-	for start < len(s) {
-		c := s[start]
-		if c != 0 && c != ' ' && c != '_' {
-			break
-		}
-		start++
-	}
 	end := len(s)
-	for end > start {
+	for end > 0 {
 		c := s[end-1]
 		if c != 0 && c != ' ' && c != '_' {
 			break
 		}
 		end--
 	}
-	return s[start:end]
+	if end == 0 {
+		return ""
+	}
+	return s[:end]
 }

@@ -23,11 +23,11 @@
          unified modal/toolbar/terminal chrome) on top of style.css. It must
          load after style.css so its overrides win at equal specificity, and
          before any per-theme CSS so custom themes still get the last word. -->
-    <link rel="stylesheet" type="text/css" href="/static/ui-polish.css?v=24">
+    <link rel="stylesheet" type="text/css" href="/static/ui-polish.css?v=25">
     <link rel="stylesheet" type="text/css" href="/static/auth.css?v=9">
     <!-- The unified top menu bar. After ui-polish.css so it can build on the
          same design tokens and win at equal specificity. -->
-    <link rel="stylesheet" type="text/css" href="/static/menu-bar.css?v=6">
+    <link rel="stylesheet" type="text/css" href="/static/menu-bar.css?v=7">
     <!-- Embedded mode. Every rule is scoped to body.embedded, so this is inert
          unless the page was asked for with ?embed=1. See docs/embedding.md. -->
     <link rel="stylesheet" type="text/css" href="/static/embed.css?v=1">
@@ -43,7 +43,7 @@
          every keystroke to see whether the operator has rebound that key.
          Both are `defer`, so this order is their execution order. -->
     <script src="/static/keymap.js?v=2" defer></script>
-    <script src="/static/keyboard.js?v=20" defer></script>
+    <script src="/static/keyboard.js?v=21" defer></script>
     <script src="/static/initial-focus.js" defer></script>
     <script src="/static/theme.js?v=10" defer></script>
     <script src="/static/background.js?v=2" defer></script>
@@ -57,13 +57,13 @@
          state, allowing double-submits. -->
     <script src="/static/ui.js?v=23" defer></script>
     <script src="/static/workflow.js?v=20" defer></script>
-    <script src="/static/screen-live.js?v=2" defer></script>
+    <script src="/static/screen-live.js?v=3" defer></script>
     <script src="/static/screen-grid.js" defer></script>
     <script src="/static/screen-copy.js" defer></script>
     <script src="/static/hotspots.js" defer></script>
     <script src="/static/screen-find.js" defer></script>
     <script src="/static/screen-history.js" defer></script>
-    <script src="/static/session-tabs.js" defer></script>
+    <script src="/static/session-tabs.js?v=2" defer></script>
     <script src="/static/focus-mode.js?v=3" defer></script>
     <script src="/static/connection-profiles.js?v=2" defer></script>
     <script src="/static/file-transfer.js" defer></script>
@@ -80,14 +80,14 @@
          hosts are already bound. -->
     <script src="/static/menu-bar.js?v=2" defer></script>
     <script src="/static/print-screen.js" defer></script>
-    <script src="/static/disconnect-modal.js" defer></script>
+    <script src="/static/disconnect-modal.js?v=2" defer></script>
     <script src="/static/copilot-auth.js?v=2" defer></script>
     <!-- Loads before copilot-panel.js: the panel calls window.AIProvider at
          init to render whichever backend is selected. -->
     <script src="/static/ai-provider.js?v=2" defer></script>
     <script src="/static/copilot-tools.js?v=4" defer></script>
     <script src="/static/copilot-panel.js?v=9" defer></script>
-    <script src="/static/ui-polish.js?v=13" defer></script>
+    <script src="/static/ui-polish.js?v=14" defer></script>
     <!-- The postMessage bridge for a terminal in an iframe. Does nothing at
          all unless this page is framed AND EMBED_ORIGINS names the framing
          origin. See web/static/embed.js. -->
@@ -423,7 +423,7 @@
 
                 <!-- Which host this session is on. The old header said
                      "Connected session", which the operator already knew. -->
-                <span class="appbar-host" title="Connected to {{ .TargetHost }}:{{ .TargetPort }}">{{ .TargetHost }}<span class="appbar-host-port">:{{ .TargetPort }}</span></span>
+                <span class="appbar-host" title="Connected to {{ .TargetHost }}{{ if not .SampleAppName }}:{{ .TargetPort }}{{ end }}">{{ .TargetHost }}{{ if not .SampleAppName }}<span class="appbar-host-port">:{{ .TargetPort }}</span>{{ end }}</span>
 
                 <div class="appbar-actions">
                     <!-- Guided Business Tasks. The one control a business user
@@ -541,32 +541,32 @@
 
                  Rendered server-side so the bar does not pop in after load;
                  session-tabs.js replaces the list once it has the roster. -->
-            <div class="session-tab-bar" data-session-tabs>
-                <div class="session-tab-list" data-session-tab-list>
+            <nav class="session-tab-bar" data-session-tabs aria-label="Host sessions">
+                <ul class="session-tab-list" role="list" data-session-tab-list>
                     {{ range .SessionTabs }}
-                    <div class="session-tab{{ if .Active }} is-active{{ end }}" role="presentation">
-                        <button type="button" class="session-tab-label" title="{{ .Target }}" aria-current="{{ if .Active }}page{{ else }}false{{ end }}">{{ .Label }}</button>
+                    <li class="session-tab{{ if .Active }} is-active{{ end }}" data-session-id="{{ .ID }}">
+                        <button type="button" class="session-tab-label" title="{{ .Target }}"{{ if .Active }} aria-current="true"{{ end }}>{{ if .State }}<span class="session-tab-state" data-state="{{ .State }}" aria-hidden="true"></span>{{ end }}<span class="session-tab-name">{{ .Label }}</span>{{ if .State }}<span class="visually-hidden">, {{ .State }}</span>{{ end }}</button>
                         {{ if gt (len $.SessionTabs) 1 }}
-                        <button type="button" class="session-tab-close" aria-label="Close session {{ .Target }}">&times;</button>
+                        <button type="button" class="session-tab-close" aria-label="Close session {{ .Label }}"><svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
                         {{ end }}
-                    </div>
+                    </li>
                     {{ end }}
-                </div>
+                </ul>
                 <!-- The one control that opens a second session. It carries
                      its own words: an unlabelled + in a row of unlabelled
                      icons is a feature nobody finds.
 
-                     No aria-label, deliberately — the visible words are the
-                     accessible name, so what a speech user says matches what
-                     a sighted user reads (WCAG 2.5.3). The keyboard hint
-                     lives in the tooltip, which is free to change. -->
+                     Named by those words and nothing else, so what a speech
+                     user says matches what a sighted user reads (WCAG
+                     2.5.3). The keyboard hint lives in the tooltip, which
+                     is free to change. -->
                 <button type="button" class="session-tab-new" data-session-new
                         title="Open another host session (Alt+N)"
                         data-tippy-content="Open another host session (Alt+N)">
-                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-2 10h-4v4h-2v-4H7v-2h4V7h2v4h4v2z"/></svg>
+                    <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10"/></svg>
                     <span class="session-tab-new-label">New session</span>
                 </button>
-            </div>
+            </nav>
             </header>
             </div><!-- /rail zone -->
                     <section class="quick-start" data-quick-start hidden aria-label="Get started">

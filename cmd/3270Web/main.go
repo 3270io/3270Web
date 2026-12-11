@@ -175,6 +175,8 @@ type workflowJSONPayload struct {
 type SampleAppConfig struct {
 	ID   string
 	Name string
+	// TabName is the short form shown on a session tab.
+	TabName string
 }
 
 type SampleAppOption struct {
@@ -189,14 +191,14 @@ type SampleAppOption struct {
 const sampleAppPrefix = "sampleapp:"
 
 var sampleAppConfigs = []SampleAppConfig{
-	{ID: "petstore", Name: "Pet Store - Retail & Back Office (default)"},
-	{ID: "app1", Name: "Sample App 1 - Name Entry & Validation"},
-	{ID: "app2", Name: "Sample App 2 - RSS Newsreader"},
-	{ID: "app3", Name: "Sample App 3 - BMS Field Attribute Test Matrix"},
-	{ID: "wordle", Name: "Game - Word Guess"},
-	{ID: "tictactoe", Name: "Game - Noughts & Crosses"},
-	{ID: "snake", Name: "Game - Snake"},
-	{ID: "pong", Name: "Game - Bat & Ball"},
+	{ID: "petstore", Name: "Pet Store - Retail & Back Office (default)", TabName: "Pet Store"},
+	{ID: "app1", Name: "Sample App 1 - Name Entry & Validation", TabName: "Sample App 1"},
+	{ID: "app2", Name: "Sample App 2 - RSS Newsreader", TabName: "Newsreader"},
+	{ID: "app3", Name: "Sample App 3 - BMS Field Attribute Test Matrix", TabName: "Sample App 3"},
+	{ID: "wordle", Name: "Game - Word Guess", TabName: "Word Guess"},
+	{ID: "tictactoe", Name: "Game - Noughts & Crosses", TabName: "Noughts & Crosses"},
+	{ID: "snake", Name: "Game - Snake", TabName: "Snake"},
+	{ID: "pong", Name: "Game - Bat & Ball", TabName: "Bat & Ball"},
 }
 
 // defaultSampleAppID is what "mock" and "demo" reach, and what the sample app
@@ -360,6 +362,7 @@ func buildRouter(app *App) (*gin.Engine, error) {
 		}
 		c.Next()
 	})
+	r.Use(staticGzipMiddleware())
 	staticDir, staticErr := resolveStaticDir(app.assetDir())
 	if staticErr == nil {
 		r.Static("/static", staticDir)
@@ -541,6 +544,7 @@ func buildRouter(app *App) (*gin.Engine, error) {
 	r.POST("/sessions/new", app.SessionsNewHandler)
 	r.POST("/sessions/switch", app.SessionsSwitchHandler)
 	r.POST("/sessions/close", app.SessionsCloseHandler)
+	r.POST("/sessions/rename", app.SessionsRenameHandler)
 
 	// Host compatibility profile (cookie-auth, current session)
 	r.POST("/profile", app.ProfileHandler)
@@ -718,6 +722,15 @@ func main() {
 	srv := &http.Server{
 		Addr:    addr,
 		Handler: r,
+		// Bound how long a client may take to send the request headers. The
+		// stdlib default is zero, which is unbounded: a slow client dripping
+		// a byte at a time holds a connection — and the goroutine behind it —
+		// indefinitely, and enough of those in parallel is a Slowloris
+		// exhaustion of this server by somebody who never completes a request.
+		// Only the headers are capped: streaming responses (screen updates
+		// over SSE) and large uploads under MaxBodySizeMiddleware both run on
+		// after the handler has started, so neither is affected.
+		ReadHeaderTimeout: 30 * time.Second,
 	}
 
 	go func() {
@@ -2103,9 +2116,11 @@ func (app *App) DisconnectHandler(c *gin.Context) {
 func (app *App) ReconnectHandler(c *gin.Context) {
 	target := ""
 	previousID := ""
+	tabName, connectionName := "", ""
 	if s := app.getSession(c); s != nil {
 		target = formatSessionTarget(s)
 		previousID = s.ID
+		withSessionLock(s, func() { tabName, connectionName = s.TabName, s.ConnectionName })
 		app.cleanupSession(s)
 	}
 	if target == "" {
@@ -2130,6 +2145,9 @@ func (app *App) ReconnectHandler(c *gin.Context) {
 	if previousID != "" {
 		if newID := getCookieValue(c, sessionCookieName); newID != "" {
 			app.replaceSessionInRoster(c, previousID, newID)
+			if s, ok := app.SessionManager.PeekSession(newID); ok {
+				withSessionLock(s, func() { s.TabName, s.ConnectionName = tabName, connectionName })
+			}
 		}
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true, "target": target})
@@ -3925,13 +3943,18 @@ func recordFieldUpdates(s *session.Session, screen *host.Screen) {
 	})
 }
 
+// normalizeInputValue converts 3270 buffer NULs to spaces (matching
+// HtmlRenderer.writeEscaped) and trims only trailing spaces and prompt
+// underscores so leading column indentation is preserved when comparing and
+// submitting unprotected fields (e.g. ISPF Edit or ISPF 3.4 rows).
 func normalizeInputValue(value string) string {
 	if value == "" {
 		return ""
 	}
 	parts := strings.Split(value, "\n")
 	for i, part := range parts {
-		parts[i] = strings.Trim(part, "\x00 _")
+		part = strings.ReplaceAll(part, "\x00", " ")
+		parts[i] = strings.TrimRight(part, " _")
 	}
 	return strings.Join(parts, "\n")
 }
@@ -4479,6 +4502,7 @@ func (app *App) resetSessionHost(c *gin.Context, s *session.Session, hostname st
 		s.Host = h
 		s.TargetHost = hostName
 		s.TargetPort = port
+		s.ConnectionName = ""
 		// Apply verbose logging preference
 		if logger, ok := h.(interface{ SetVerboseLogging(bool) }); ok {
 			logger.SetVerboseLogging(s.Prefs.VerboseLogging)
@@ -4634,6 +4658,7 @@ func (app *App) startHostSessionWithProfile(c *gin.Context, hostname string, pro
 	if profile != nil {
 		sess.TargetHost = profile.Host
 		sess.TargetPort = profile.Port
+		sess.ConnectionName = profile.Name
 	}
 	app.applyDefaultPrefs(sess)
 

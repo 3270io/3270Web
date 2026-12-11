@@ -43,14 +43,16 @@ so 3270Web does not reimplement the protocol.
 
 === "Windows"
 
-    Install the x3270 suite and put `wpr3287.exe` beside `3270Web.exe`, or
-    point `PR3287_PATH` at it.
+    Already included. `3270Web.exe` carries its own copy of `pr3287`.
 
 If the binary is somewhere of its own, name it:
 
 ```bash
 PR3287_PATH=/opt/x3270/bin/pr3287
 ```
+
+On Windows that has to be version 4.5 or later: earlier ones can only print to
+a Windows printer.
 
 Without it the panel says so and the API answers `501 Not Implemented` rather
 than failing at the moment somebody prints something.

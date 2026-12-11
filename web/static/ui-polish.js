@@ -288,7 +288,14 @@
     const tabs = (window.ThreeSeventyWeb || {}).sessionTabs;
     if (!tabs || typeof tabs.list !== "function") return [];
     const open = tabs.list();
-    if (open.length < 2) return [];
+    const rename = {
+      label: "Rename this session",
+      group: "Session",
+      icon: "terminal",
+      hint: "Double-click its tab, or F2 on it",
+      run: () => runSessionTabs("renameActive")
+    };
+    if (open.length < 2) return open.length ? [rename] : [];
 
     const out = open.map((s, i) => ({
       label: `Switch to session: ${s.label || s.target}`,
@@ -303,9 +310,9 @@
       label: "Close this session",
       group: "Session",
       icon: "trash",
-      hint: "Alt+W — the other sessions keep running",
+      hint: "Alt+W — asks first; the others keep running",
       run: () => runSessionTabs("closeActive")
-    });
+    }, rename);
     return out;
   }
 

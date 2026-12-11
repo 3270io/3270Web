@@ -305,6 +305,7 @@ func (app *App) swapSessionHost(c *gin.Context, s *session.Session, profile Conn
 		s.Host = next
 		s.TargetHost = profile.Host
 		s.TargetPort = profile.Port
+		s.ConnectionName = profile.Name
 	})
 	if previous != nil {
 		// After the swap, not before: a request in flight must never find the

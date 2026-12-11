@@ -33,7 +33,8 @@ own right:
 s3270 is distributed under a BSD 3-Clause licence, copyright Paul Mattes, Don
 Russell, Dick Altenbern, Jeff Sparkes and the Georgia Tech Research Corporation.
 3270Web uses it unmodified, as a separate executable driven over its scripting
-interface.
+interface. The Windows build also carries **pr3287** from the same project, on the
+same terms.
 
 The full licence text, together with a note on where each 3270Web distribution
 obtains its s3270 binary, is reproduced in

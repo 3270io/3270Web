@@ -79,6 +79,9 @@ type Options struct {
 	// bytes on its standard input. Always built by the server (see
 	// SpoolCommandFor); never assembled from a request.
 	SpoolCommand string
+	// FileDir is where pr3287 writes each job as a file. It takes the place of
+	// SpoolCommand on Windows, whose pr3287 has no such option.
+	FileDir string
 }
 
 // maxMPP and minMPP bound the line length pr3287 accepts.
@@ -156,7 +159,7 @@ func (o Options) Validate() error {
 	if o.EOJTimeout < 0 || o.EOJTimeout > maxEOJTimeout {
 		return fmt.Errorf("the end-of-job timeout must be between 0 and %d seconds", maxEOJTimeout)
 	}
-	if strings.TrimSpace(o.SpoolCommand) == "" {
+	if strings.TrimSpace(o.SpoolCommand) == "" && o.FileDir == "" {
 		return fmt.Errorf("no spool command was configured for this printer session")
 	}
 	return nil
@@ -193,6 +196,10 @@ func (o Options) Args() ([]string, error) {
 	}
 
 	args := []string{"-command", o.SpoolCommand}
+	if o.FileDir != "" {
+		// Output is UTF-8, as elsewhere, rather than the Windows code page.
+		args = []string{"-printer", o.FileDir, "-printercp", "65001"}
+	}
 
 	if assoc := strings.TrimSpace(o.Associate); assoc != "" {
 		args = append(args, "-assoc", assoc)
@@ -206,7 +213,11 @@ func (o Options) Args() ([]string, error) {
 	if o.MPP != 0 {
 		args = append(args, "-mpp", strconv.Itoa(o.MPP))
 	}
-	if o.CRLF {
+	// The Windows build has the opposite default, and only the option for it.
+	switch {
+	case o.FileDir != "" && !o.CRLF:
+		args = append(args, "-nocrlf")
+	case o.FileDir == "" && o.CRLF:
 		args = append(args, "-crlf")
 	}
 	if o.BlankLines {

@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -312,6 +313,14 @@ func (h *Handlers) Models(c *gin.Context) {
 		if err != nil || len(ids) == 0 {
 			fallback()
 			return
+		}
+		// GitHub retires models. Saved, not just reported: status and tools
+		// answer with the saved model too, and the panel takes theirs.
+		if !slices.Contains(ids, cfg.Model) {
+			cfg.Model = ids[0]
+			if _, err := h.config.Apply(id, Update{TargetProvider: prov.ID, Model: &cfg.Model}); err != nil {
+				log.Printf("[ai] saving the replacement model failed: %v", err)
+			}
 		}
 		c.JSON(http.StatusOK, gin.H{"models": ids, "provider": prov.ID, "model": cfg.Model})
 		return

@@ -202,9 +202,12 @@ func rowColToPosition(row, col, cols int) int {
 
 // screenRunes flattens the screen into one row-major slice, padded to the
 // full rectangle. HLLAPI addresses the presentation space as a single string,
-// so this is the form every position in this file indexes into.
+// so this is the form every position in this file indexes into. A hidden
+// (password) field's cells come back as '*', as they do from every other
+// screen read, so neither a copy nor a search can reach its contents.
 func screenRunes(s *host.Screen) []rune {
 	rows, cols := hllapiScreenSize(s)
+	hidden := hiddenCells(s)
 	out := make([]rune, rows*cols)
 	for i := range out {
 		out[i] = ' '
@@ -214,6 +217,9 @@ func screenRunes(s *host.Screen) []rune {
 			r := s.Buffer[y][x]
 			if r == 0 {
 				r = ' '
+			}
+			if hidden[y*cols+x] {
+				r = '*'
 			}
 			out[y*cols+x] = r
 		}

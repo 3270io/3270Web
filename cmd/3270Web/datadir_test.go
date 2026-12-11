@@ -5,6 +5,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -70,6 +71,9 @@ func TestAnUnusableDataDirIsAnError(t *testing.T) {
 // somebody else. MkdirAll succeeds on it, so only attempting a write finds
 // out — which is the whole reason for the probe.
 func TestADataDirThatCannotBeWrittenIsAnError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a directory's mode does not stop writes on Windows")
+	}
 	if os.Getuid() == 0 {
 		t.Skip("running as root, which can write regardless of the mode")
 	}

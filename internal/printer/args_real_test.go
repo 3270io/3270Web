@@ -5,9 +5,12 @@ package printer
 import (
 	"context"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jnnngs/3270Web/internal/assets"
 )
 
 // Everything else in this package tests the argument vector against what the
@@ -23,6 +26,9 @@ import (
 // and is exactly the case the feature already reports as "not available".
 func TestArgsAreUnderstoodByARealPr3287(t *testing.T) {
 	path, err := exec.LookPath("pr3287")
+	if runtime.GOOS == "windows" {
+		path, err = assets.ExtractPr3287()
+	}
 	if err != nil {
 		t.Skip("pr3287 is not installed; nothing to check the options against")
 	}
@@ -68,6 +74,9 @@ func TestArgsAreUnderstoodByARealPr3287(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				tc.opts.SpoolCommand, tc.opts.FileDir = "", t.TempDir()
+			}
 			args, err := tc.opts.Args()
 			if err != nil {
 				t.Fatalf("Args() = %v", err)
