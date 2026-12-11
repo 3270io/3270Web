@@ -3669,6 +3669,21 @@
     installSoftKeyboardGuard();
     renderOIA();
 
+    // When an operator edits a multi-colour unprotected field (e.g. ISPF Edit
+    // with syntax highlighting), hide its static AttrRuns paint layer so the
+    // live <input> text takes over without doubled glyphs until the next host
+    // repaint.
+    document.addEventListener("input", function (event) {
+      var target = event.target;
+      if (!target || !target.classList || !target.classList.contains("input-rich-overlay")) {
+        return;
+      }
+      var wrap = typeof target.closest === "function" ? target.closest(".input-rich-wrap") : null;
+      if (wrap) {
+        wrap.classList.add("is-edited");
+      }
+    });
+
     var sizeSlider = document.querySelector("[data-terminal-size-slider]");
     if (sizeSlider) {
       sizeSlider.addEventListener("input", scheduleKeypadAutoScale);
