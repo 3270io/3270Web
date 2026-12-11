@@ -3935,13 +3935,18 @@ func recordFieldUpdates(s *session.Session, screen *host.Screen) {
 	})
 }
 
+// normalizeInputValue converts 3270 buffer NULs to spaces (matching
+// HtmlRenderer.writeEscaped) and trims only trailing spaces and prompt
+// underscores so leading column indentation is preserved when comparing and
+// submitting unprotected fields (e.g. ISPF Edit or ISPF 3.4 rows).
 func normalizeInputValue(value string) string {
 	if value == "" {
 		return ""
 	}
 	parts := strings.Split(value, "\n")
 	for i, part := range parts {
-		parts[i] = strings.Trim(part, "\x00 _")
+		part = strings.ReplaceAll(part, "\x00", " ")
+		parts[i] = strings.TrimRight(part, " _")
 	}
 	return strings.Join(parts, "\n")
 }

@@ -428,6 +428,72 @@ func TestRenderZeroLengthFieldKeepsColumns(t *testing.T) {
 	}
 }
 
+// Leading spaces inside a non-empty unprotected field are real 3270 column
+// positions (e.g. ISPF 3.4 DSLIST rows and indented ISPF Edit source lines)
+// and must survive rendering, while blank or underscore-only fields still
+// render empty so the operator starts at column 0.
+func TestRenderInputFieldPreservesLeadingSpaces(t *testing.T) {
+	cases := []struct {
+		name      string
+		raw       string
+		wantValue string
+	}{
+		{
+			name:      "indented source line keeps leading spaces and trims trailing",
+			raw:       "         LR    R12,R15          ",
+			wantValue: `value="         LR    R12,R15"`,
+		},
+		{
+			name:      "ISPF 3.4 row keeps leading line-command column spaces",
+			raw:       "         IBMUSER.COURSE.ASM     ",
+			wantValue: `value="         IBMUSER.COURSE.ASM"`,
+		},
+		{
+			name:      "leading NULs before text become column spaces",
+			raw:       "\x00\x00\x00ABC\x00\x00",
+			wantValue: `value="   ABC"`,
+		},
+		{
+			name:      "all-blank field renders empty",
+			raw:       "          ",
+			wantValue: `value=""`,
+		},
+		{
+			name:      "all-NUL field renders empty",
+			raw:       "\x00\x00\x00\x00",
+			wantValue: `value=""`,
+		},
+		{
+			name:      "prompt underscores-only field renders empty",
+			raw:       "________",
+			wantValue: `value=""`,
+		},
+	}
+
+	r := NewHtmlRenderer()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			screen := &host.Screen{
+				Width:       80,
+				Height:      1,
+				IsFormatted: true,
+				Buffer:      [][]rune{make([]rune, 80)},
+			}
+			for x := range screen.Buffer[0] {
+				screen.Buffer[0][x] = ' '
+			}
+			f := host.NewField(screen, 0, 1, 0, 40, 0, host.AttrColDefault, host.AttrEhDefault)
+			f.SetValue(tc.raw)
+			screen.Fields = []*host.Field{f}
+
+			out := r.Render(screen, "/submit", "")
+			if !strings.Contains(out, tc.wantValue) {
+				t.Errorf("rendered HTML missing %s\nGot:\n%s", tc.wantValue, out)
+			}
+		})
+	}
+}
+
 func betweenTags(s, open, close string) (string, bool) {
 	_, after, ok := strings.Cut(s, open)
 	if !ok {
