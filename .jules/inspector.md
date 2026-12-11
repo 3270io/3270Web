@@ -17,3 +17,8 @@
 **Finding:** HLLAPI SendKey read the cursor from one snapshot taken before the loop, so in "USER@TPASS@E" the text after the Tab was typed at the starting cursor, overwriting the user ID and leaving the password field empty.
 **Learning:** `host.MockHost.SendKey` only records the key and never moves the cursor or redraws, so any handler that reuses a pre-key snapshot passes every mock-based test.
 **Prevention:** After `SendKey`, call `UpdateScreen` and take a fresh `hostScreenSnapshot` before reading the cursor or the buffer again; test with a host double whose keys move the cursor.
+
+## 2026-12-11 - A third screen serializer skipped the hidden-field rule
+**Finding:** HLLAPI CopyPresentationSpace (5/8) returned the raw buffer, password characters included, and SearchPresentationSpace (6) let a token holder confirm guesses against a hidden field; only CopyFieldToString (34) was redacted.
+**Learning:** screen_redaction.go says every serializer must go through its helpers, but hllapi.go built its own flattening (`screenRunes`) and redacted only at the field-level call.
+**Prevention:** Any new code that reads `Screen.Buffer` for output or matching should consult `hiddenCells`; grep for `.Buffer[` outside the host package when reviewing a new endpoint.
