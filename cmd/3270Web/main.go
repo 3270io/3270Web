@@ -360,6 +360,7 @@ func buildRouter(app *App) (*gin.Engine, error) {
 		}
 		c.Next()
 	})
+	r.Use(staticGzipMiddleware())
 	staticDir, staticErr := resolveStaticDir(app.assetDir())
 	if staticErr == nil {
 		r.Static("/static", staticDir)
