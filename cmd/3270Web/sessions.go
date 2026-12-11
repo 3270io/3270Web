@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/jnnngs/3270Web/internal/host"
 	"github.com/jnnngs/3270Web/internal/session"
 )
 
@@ -185,10 +186,34 @@ type sessionTab struct {
 	// so too, but only until two of them collide and are numbered apart, and a
 	// client should not have to parse its own labels back.
 	Menu bool `json:"menu,omitempty"`
+	// Dropped says the host has hung up. It is as fresh as the last probe the
+	// screen stream made, see probeTabs.
+	Dropped bool `json:"dropped,omitempty"`
+	// Activity is "recording" or "exploring" while the session is doing that.
+	Activity string `json:"activity,omitempty"`
+
+	named   bool // renamed by its operator, so never numbered
+	session *session.Session
+}
+
+// State is what the tab bar says about a session beyond its name, or "".
+func (t sessionTab) State() string {
+	switch {
+	case t.Dropped:
+		return "disconnected"
+	default:
+		return t.Activity
+	}
 }
 
 // sessionTabs describes the browser's open sessions for the tab bar.
 func (app *App) sessionTabs(c *gin.Context) []sessionTab {
+	tabs := app.rosterTabs(c)
+	disambiguateTabLabels(tabs)
+	return tabs
+}
+
+func (app *App) rosterTabs(c *gin.Context) []sessionTab {
 	activeID := getCookieValue(c, sessionCookieName)
 	roster := app.sessionRoster(c)
 	tabs := make([]sessionTab, 0, len(roster))
@@ -199,7 +224,6 @@ func (app *App) sessionTabs(c *gin.Context) []sessionTab {
 		}
 		tabs = append(tabs, app.tabFor(s, activeID))
 	}
-	disambiguateTabLabels(tabs)
 	return tabs
 }
 
@@ -216,12 +240,50 @@ func (app *App) tabFor(s *session.Session, activeID string) sessionTab {
 		target = selectionScreenTabLabel
 		label = selectionScreenTabLabel
 	}
-	return sessionTab{
-		ID:     s.ID,
-		Target: target,
-		Label:  label,
-		Active: s.ID == activeID,
-		Menu:   onMenu,
+	tab := sessionTab{
+		ID:      s.ID,
+		Target:  target,
+		Label:   label,
+		Active:  s.ID == activeID,
+		Menu:    onMenu,
+		session: s,
+	}
+	withSessionLock(s, func() {
+		if s.TabName != "" {
+			tab.Label, tab.named = s.TabName, true
+		}
+		tab.Dropped = s.TabDropped
+		if s.Recording != nil && s.Recording.Active {
+			tab.Activity = "recording"
+		}
+	})
+	if tab.Activity == "" && app.chaosEngines != nil {
+		if eng, ok := app.chaosEngines.get(s.ID); ok && eng != nil && eng.Active() {
+			tab.Activity = "exploring"
+		}
+	}
+	return tab
+}
+
+// probeTabs refreshes TabDropped for every session on this browser's tab bar,
+// by asking each terminal whether it still has a host. It can wait a while on
+// a session in the middle of a file transfer, so it is not for a request path.
+func (app *App) probeTabs(c *gin.Context) {
+	for _, id := range app.sessionRoster(c) {
+		s, ok := app.SessionManager.PeekSession(id)
+		if !ok {
+			continue
+		}
+		h := app.sessionHost(s)
+		if h == nil {
+			continue
+		}
+		dropped := !h.IsConnected()
+		if !dropped {
+			state, err := h.Query("ConnectionState")
+			dropped = host.IsDisconnected(err) || strings.HasPrefix(strings.TrimSpace(state), "not-connected")
+		}
+		withSessionLock(s, func() { s.TabDropped = dropped })
 	}
 }
 
@@ -235,7 +297,7 @@ func (app *App) tabFor(s *session.Session, activeID string) sessionTab {
 // list limited to the roster is empty in exactly the case where somebody is
 // stuck.
 func (app *App) accountSessionTabs(c *gin.Context) []sessionTab {
-	tabs := app.sessionTabs(c)
+	tabs := app.rosterTabs(c)
 	listed := make(map[string]struct{}, len(tabs))
 	for _, tab := range tabs {
 		listed[tab.ID] = struct{}{}
@@ -274,50 +336,73 @@ func (app *App) mayManageSession(c *gin.Context, id string) bool {
 // or the same application twice — and a row of tabs all reading "mainframe"
 // is a row of tabs you cannot navigate.
 //
-// Colliding labels fall back to the full target (which carries the port), and
-// if that still collides the tabs are numbered in the order they were opened.
+// Labels shared by different hosts fall back to the full target, which carries
+// the port. Labels still shared are numbered from the second tab on — "Pet
+// Store", "Pet Store 2" — and a number is kept for the life of its session, so
+// closing one tab does not rename another.
 func disambiguateTabLabels(tabs []sessionTab) {
-	counts := make(map[string]int, len(tabs))
+	targets := make(map[string]map[string]bool, len(tabs))
 	for _, t := range tabs {
-		counts[t.Label]++
-	}
-	for i := range tabs {
-		if counts[tabs[i].Label] < 2 {
-			continue
+		if targets[t.Label] == nil {
+			targets[t.Label] = make(map[string]bool)
 		}
-		if tabs[i].Target != "" {
-			tabs[i].Label = tabs[i].Target
+		targets[t.Label][t.Target] = true
+	}
+	for i, t := range tabs {
+		// A sample app's address is ours, not something its operator would know.
+		if !t.named && len(targets[t.Label]) > 1 && t.Target != "" && !strings.HasPrefix(t.Target, sampleAppPrefix) {
+			tabs[i].Label = t.Target
 		}
 	}
 
-	// Second pass: same host AND port, so only ordinal numbering separates
-	// them.
-	final := make(map[string]int, len(tabs))
-	for _, t := range tabs {
-		final[t.Label]++
-	}
-	seen := make(map[string]int, len(tabs))
-	for i := range tabs {
-		if final[tabs[i].Label] < 2 {
+	highest := make(map[string]int, len(tabs))
+	ordinals := make([]int, len(tabs))
+	for i, t := range tabs {
+		if t.named || t.session == nil {
 			continue
 		}
-		base := tabs[i].Label
-		seen[base]++
-		tabs[i].Label = fmt.Sprintf("%s (%d)", base, seen[base])
+		withSessionLock(t.session, func() {
+			if t.session.TabBase == t.Label {
+				ordinals[i] = t.session.TabOrdinal
+			}
+		})
+		highest[t.Label] = max(highest[t.Label], ordinals[i])
+	}
+	for i, t := range tabs {
+		if t.named {
+			continue
+		}
+		if ordinals[i] == 0 {
+			highest[t.Label]++
+			ordinals[i] = highest[t.Label]
+			if t.session != nil {
+				withSessionLock(t.session, func() {
+					t.session.TabBase, t.session.TabOrdinal = t.Label, ordinals[i]
+				})
+			}
+		}
+		if ordinals[i] > 1 {
+			tabs[i].Label = fmt.Sprintf("%s %d", t.Label, ordinals[i])
+		}
 	}
 }
 
-// sessionTabLabel picks what to show on a tab. A sample app gets its friendly
-// name; anything else gets the bare hostname, since "mainframe.corp:992" is
+// sessionTabLabel picks what to show on a tab. A saved connection gives its
+// name and a sample app its short one; anything else gets the bare hostname, since "mainframe.corp:992" is
 // mostly port noise at tab width.
 func sessionTabLabel(s *session.Session, target string) string {
 	if s == nil {
 		return target
 	}
+	connection := ""
+	withSessionLock(s, func() { connection = s.ConnectionName })
+	if connection != "" {
+		return connection
+	}
 	hostPart := target
 	if id, _, ok := parseSampleAppHost(hostPart); ok {
 		if cfg, ok := sampleAppConfig(id); ok {
-			return cfg.Name
+			return cfg.TabName
 		}
 	}
 	withoutPort := hostPart
@@ -436,7 +521,7 @@ func (app *App) SessionsSwitchHandler(c *gin.Context) {
 	// only that the session exists would turn this into a way to step into
 	// someone else's.
 	if !app.mayManageSession(c, id) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
+		c.JSON(http.StatusNotFound, gin.H{"error": "That session has already ended."})
 		return
 	}
 	setSessionCookie(c, sessionCookieName, id)
@@ -458,7 +543,7 @@ func (app *App) SessionsCloseHandler(c *gin.Context) {
 		id = getCookieValue(c, sessionCookieName)
 	}
 	if id == "" || !app.mayManageSession(c, id) {
-		c.JSON(http.StatusNotFound, gin.H{"error": "session not found"})
+		c.JSON(http.StatusNotFound, gin.H{"error": "That session has already ended."})
 		return
 	}
 	if s, ok := app.SessionManager.PeekSession(id); ok {
@@ -470,6 +555,30 @@ func (app *App) SessionsCloseHandler(c *gin.Context) {
 		"remaining": len(remaining),
 		"sessions":  app.sessionTabs(c),
 	})
+}
+
+// maxTabNameRunes is the longest name a tab can be given.
+const maxTabNameRunes = 40
+
+// SessionsRenameHandler names one of the browser's tabs. An empty name puts
+// the automatic one back.
+func (app *App) SessionsRenameHandler(c *gin.Context) {
+	id := strings.TrimSpace(c.PostForm("id"))
+	if id == "" || !app.mayManageSession(c, id) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "That session has already ended."})
+		return
+	}
+	s, ok := app.SessionManager.PeekSession(id)
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"error": "That session has already ended."})
+		return
+	}
+	name := strings.Join(strings.Fields(c.PostForm("name")), " ")
+	if r := []rune(name); len(r) > maxTabNameRunes {
+		name = string(r[:maxTabNameRunes])
+	}
+	withSessionLock(s, func() { s.TabName = name })
+	c.JSON(http.StatusOK, gin.H{"ok": true, "sessions": app.sessionTabs(c)})
 }
 
 func containsString(haystack []string, needle string) bool {

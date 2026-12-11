@@ -132,7 +132,8 @@ made — no key entered yet, or an endpoint with no `/models` route — it falls
 back to a short built-in list so the dropdown is never empty.
 
 Each provider keeps its own model, so switching provider and back does not
-reset your choice.
+reset your choice. The exception is a GitHub Copilot model your account no
+longer offers: GitHub retires models, so 3270Web moves you to one it does offer.
 
 !!! warning "Tool calling is required"
     The assistant works by calling tools (`get_screen`, `send_key`,

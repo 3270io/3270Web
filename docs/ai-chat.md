@@ -191,7 +191,9 @@ uses the new model.
 
 Each provider remembers its own model, so moving between providers does
 not reset your choice — and a model name the dropdown does not list can be
-typed into the **Model** box in the provider dialog.
+typed into the **Model** box in the provider dialog. GitHub Copilot is the
+exception: its catalogue is complete, so a choice it no longer lists is
+replaced with a current model.
 
 Pick a heavier model for screen-reasoning-heavy sessions and a lighter one
 for quick reads or repetitive automation.

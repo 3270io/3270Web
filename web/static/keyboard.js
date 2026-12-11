@@ -714,6 +714,10 @@
   }
 
   function isModalOpen() {
+    // Naming a session tab: what is typed is the name, until it is saved.
+    if (document.querySelector(".session-tab-rename")) {
+      return true;
+    }
     var selectors = [
       "[data-settings-modal]",
       "[data-logs-modal]",
@@ -2093,7 +2097,7 @@
     // opens it. Without this the default keymap claims the arrows first — it
     // binds them to cursor movement, which it does wherever focus happens to
     // be — and the menu can only be opened with a mouse.
-    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-app-menu]")) {
+    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-app-menu], [data-session-tabs]")) {
       return;
     }
 

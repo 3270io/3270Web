@@ -19,7 +19,15 @@ import (
 // x3270 suite installed.
 func noPrinterBinary(t *testing.T) {
 	t.Helper()
+	onPlatform(t, "linux")
 	t.Setenv("PR3287_PATH", filepath.Join(t.TempDir(), "pr3287-not-installed"))
+}
+
+func onPlatform(t *testing.T, name string) {
+	t.Helper()
+	was := printerPlatform
+	printerPlatform = name
+	t.Cleanup(func() { printerPlatform = was })
 }
 
 // aPrinterBinary points PR3287_PATH at a real file so the handler gets past
@@ -27,6 +35,7 @@ func noPrinterBinary(t *testing.T) {
 // every case below is refused before a process would start.
 func aPrinterBinary(t *testing.T) {
 	t.Helper()
+	onPlatform(t, "linux")
 	path := filepath.Join(t.TempDir(), "pr3287")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatalf("write the stub binary: %v", err)

@@ -29,6 +29,11 @@ const (
 	// on the s3270 subprocess) forever. EventSource reconnects automatically
 	// once the connection ends, so this is invisible to the user.
 	screenStreamMaxDuration = 30 * time.Minute
+	// tabStateInterval is how often the stream checks the other tabs. The
+	// tabs travel on this connection rather than by polling, because every
+	// request a page makes counts as activity and would keep an idle sign-in
+	// alive for as long as the page was open.
+	tabStateInterval = 5 * time.Second
 )
 
 // ScreenStreamHandler pushes screen updates to the browser over
@@ -77,6 +82,15 @@ func (app *App) ScreenStreamHandler(c *gin.Context) {
 	heartbeat := time.NewTicker(screenStreamHeartbeatInterval)
 	defer heartbeat.Stop()
 
+	// Probing can wait on a busy session, so it happens off to the side and
+	// the screen never waits for it. One probe at a time.
+	tabTicker := time.NewTicker(tabStateInterval)
+	defer tabTicker.Stop()
+	tabContext := c.Copy()
+	probed := make(chan struct{}, 1)
+	probing := false
+	lastTabs := ""
+
 	lastHTML := ""
 	for {
 		select {
@@ -84,6 +98,25 @@ func (app *App) ScreenStreamHandler(c *gin.Context) {
 			return
 		case <-heartbeat.C:
 			if _, err := io.WriteString(c.Writer, ": keep-alive\n\n"); err != nil {
+				return
+			}
+			flusher.Flush()
+		case <-tabTicker.C:
+			if !probing {
+				probing = true
+				go func() {
+					app.probeTabs(tabContext)
+					probed <- struct{}{}
+				}()
+			}
+		case <-probed:
+			probing = false
+			tabs, err := json.Marshal(app.sessionTabs(tabContext))
+			if err != nil || string(tabs) == lastTabs {
+				continue
+			}
+			lastTabs = string(tabs)
+			if _, err := io.WriteString(c.Writer, "event: tabs\ndata: "+lastTabs+"\n\n"); err != nil {
 				return
 			}
 			flusher.Flush()

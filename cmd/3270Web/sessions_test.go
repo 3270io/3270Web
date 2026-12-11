@@ -414,10 +414,18 @@ func TestDisambiguateTabLabels(t *testing.T) {
 		{
 			name: "same label different port falls back to the full target",
 			in: []sessionTab{
-				{Label: "Sample App 1", Target: "sampleapp:3270"},
-				{Label: "Sample App 1", Target: "sampleapp:3271"},
+				{Label: "mainframe", Target: "mainframe:23"},
+				{Label: "mainframe", Target: "mainframe:992"},
 			},
-			want: []string{"sampleapp:3270", "sampleapp:3271"},
+			want: []string{"mainframe:23", "mainframe:992"},
+		},
+		{
+			name: "a sample app keeps its name whatever port it is on",
+			in: []sessionTab{
+				{Label: "Pet Store", Target: "sampleapp:petstore"},
+				{Label: "Pet Store", Target: "sampleapp:petstore:3271"},
+			},
+			want: []string{"Pet Store", "Pet Store 2"},
 		},
 		{
 			name: "identical host and port are numbered in open order",
@@ -426,7 +434,7 @@ func TestDisambiguateTabLabels(t *testing.T) {
 				{Label: "mainframe", Target: "mainframe:992"},
 				{Label: "mainframe", Target: "mainframe:992"},
 			},
-			want: []string{"mainframe:992 (1)", "mainframe:992 (2)", "mainframe:992 (3)"},
+			want: []string{"mainframe", "mainframe 2", "mainframe 3"},
 		},
 		{
 			name: "a collision does not rename the sessions it does not involve",
@@ -435,7 +443,7 @@ func TestDisambiguateTabLabels(t *testing.T) {
 				{Label: "tso", Target: "tso:992"},
 				{Label: "cics", Target: "cics:992"},
 			},
-			want: []string{"tso:992 (1)", "tso:992 (2)", "cics"},
+			want: []string{"tso", "tso 2", "cics"},
 		},
 	}
 
@@ -456,6 +464,71 @@ func TestDisambiguateTabLabels(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Closing the first of two tabs must not turn "mainframe 2" into "mainframe":
+// the operator knows it by that name.
+func TestTabNumbersSurviveAClosedTab(t *testing.T) {
+	app := newSessionsApp(t)
+	a := newMockSession(t, app, "mainframe:992")
+	b := newMockSession(t, app, "mainframe:992")
+	labels := func(ids ...string) (out []string) {
+		withCookies(app, map[string]string{sessionRosterCookieName: strings.Join(ids, ",")}, func(c *gin.Context) {
+			for _, tab := range app.sessionTabs(c) {
+				out = append(out, tab.Label)
+			}
+		})
+		return out
+	}
+	if got := strings.Join(labels(a.ID, b.ID), ","); got != "mainframe,mainframe 2" {
+		t.Fatalf("labels = %s", got)
+	}
+	app.SessionManager.RemoveSession(a.ID)
+	third := newMockSession(t, app, "mainframe:992")
+	if got := strings.Join(labels(b.ID, third.ID), ","); got != "mainframe 2,mainframe 3" {
+		t.Errorf("labels after a close = %s", got)
+	}
+}
+
+func TestRenamingATab(t *testing.T) {
+	app := newSessionsApp(t)
+	mine := newMockSession(t, app, "mainframe:992")
+	other := newOwnedMockSession(t, app, "somebody-else", "mainframe:992")
+	r := gin.New()
+	r.POST("/sessions/rename", app.SessionsRenameHandler)
+	rename := func(id, name string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/sessions/rename",
+			strings.NewReader(url.Values{"id": {id}, "name": {name}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(&http.Cookie{Name: sessionRosterCookieName, Value: mine.ID})
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+	if w := rename(mine.ID, "  Payroll\n "+strings.Repeat("x", 60)); w.Code != http.StatusOK ||
+		len([]rune(mine.TabName)) != maxTabNameRunes || !strings.HasPrefix(mine.TabName, "Payroll x") {
+		t.Errorf("rename: %d, name %q", w.Code, mine.TabName)
+	}
+	if rename(mine.ID, ""); mine.TabName != "" {
+		t.Errorf("an empty name left %q", mine.TabName)
+	}
+	if w := rename(other.ID, "stolen"); w.Code != http.StatusNotFound || other.TabName != "" {
+		t.Errorf("renamed a session the browser does not hold: %d %q", w.Code, other.TabName)
+	}
+}
+
+func TestProbeTabsNoticesADroppedHost(t *testing.T) {
+	app := newSessionsApp(t)
+	up := newMockSession(t, app, "up:3270")
+	down := newMockSession(t, app, "down:3270")
+	down.Host.(*host.MockHost).Connected = false
+	withCookies(app, map[string]string{sessionRosterCookieName: up.ID + "," + down.ID}, func(c *gin.Context) {
+		app.probeTabs(c)
+		tabs := app.sessionTabs(c)
+		if tabs[0].State() != "" || tabs[1].State() != "disconnected" {
+			t.Errorf("states = %q, %q", tabs[0].State(), tabs[1].State())
+		}
+	})
 }
 
 // The feature was fully built and nobody could find it: the way in was an

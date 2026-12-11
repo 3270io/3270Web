@@ -101,6 +101,16 @@
       }
       applyUpdate(container, payload);
     };
+    source.addEventListener("tabs", function (event) {
+      var tabs = window.ThreeSeventyWeb && window.ThreeSeventyWeb.sessionTabs;
+      try {
+        if (tabs) {
+          tabs.update(JSON.parse(event.data));
+        }
+      } catch (_) {
+        /* The next change is sent whole. */
+      }
+    });
     source.onerror = function () {
       // A transient network blip leaves readyState CONNECTING and the
       // browser retries on its own — nothing to do. readyState CLOSED means

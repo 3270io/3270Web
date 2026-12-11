@@ -2908,9 +2908,9 @@
         const errObj = parsed && parsed.error;
         const code = (errObj && (errObj.code || errObj.type)) || "";
         const message = (errObj && errObj.message) || text;
-        if (code === "model_not_supported" || code === "not_found_error" || /model.*(not found|not supported|does not exist)/i.test(message)) {
+        if (code === "model_not_supported" || code === "not_found_error" || /model.*(not found|not supported|does not exist|deprecated|no longer available)/i.test(message)) {
             return "The selected model (" + model + ") is not available on your " + providerLabel +
-                " account. Pick a different one from the dropdown above.";
+                " account. Pick a different one from the Model dropdown.";
         }
         if (code === "authentication_error" || code === "invalid_api_key" || code === "permission_error" || /api key|unauthor|forbidden/i.test(message)) {
             return providerLabel + " rejected the credentials. Open AI provider settings and check the key.";

@@ -5,6 +5,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -363,7 +364,8 @@ func TestUpsertDotEnvValueKeepsTheFileToItsOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if mode := info.Mode().Perm(); mode != 0o600 {
+	// Windows has no POSIX mode bits; Go reports 0666 for any writable file.
+	if mode := info.Mode().Perm(); runtime.GOOS != "windows" && mode != 0o600 {
 		t.Errorf(".env mode = %o, want 600", mode)
 	}
 	if data, _ := os.ReadFile(path); string(data) != "API_TOKEN=new\n" {

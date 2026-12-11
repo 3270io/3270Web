@@ -193,7 +193,9 @@ func nonLoopbackIPv4(t *testing.T) string {
 	}
 	for _, addr := range addrs {
 		ipNet, ok := addr.(*net.IPNet)
-		if !ok || ipNet.IP.IsLoopback() {
+		// A link-local address is what an unplugged adapter gives itself, and
+		// it is not reachable.
+		if !ok || ipNet.IP.IsLoopback() || ipNet.IP.IsLinkLocalUnicast() {
 			continue
 		}
 		if ip4 := ipNet.IP.To4(); ip4 != nil {
@@ -234,7 +236,8 @@ func TestInstallScriptExplainsFailures(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read install.sh: %v", err)
 	}
-	script := string(data)
+	// Git may check this out with CRLF on Windows.
+	script := strings.ReplaceAll(string(data), "\r\n", "\n")
 
 	if strings.Contains(script, "up -d >/dev/null 2>&1") {
 		t.Error("install.sh discards compose's output; a failed `up -d` cannot then be explained")

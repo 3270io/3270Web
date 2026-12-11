@@ -411,8 +411,11 @@ screen and card corners to zero on purpose.
   background when open.
 - **Menu panels:** fixed-position, `elev-3`, 268px minimum width, 12px radius,
   6px padding; items are 0.82rem rows with 17px icons and optional key hints.
-- **Session tabs:** attached beneath the bar, squared top corners, the active
-  tab marked by an inset 2px accent underline and a 10% accent wash.
+- **Session tabs:** a flat, square-cornered row beneath the bar. The active tab is
+  a filled cell (16% accent over the panel) with an inset 2px accent foot;
+  the rest are muted text with a hairline between them and a quiet wash on
+  hover. They take none of the shared button lift, ring or radius. A mark
+  appears only on a session that is disconnected, recording or exploring.
 - **Responsive:** the bar scrolls its menus sideways and collapses to icon
   triggers on narrow screens; labels survive on touch devices.
 

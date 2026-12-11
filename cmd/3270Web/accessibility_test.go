@@ -167,7 +167,8 @@ func staticSource(t *testing.T, name string) string {
 	if err != nil {
 		t.Fatalf("read %s: %v", name, err)
 	}
-	return string(b)
+	// Git may check these out with CRLF on Windows.
+	return strings.ReplaceAll(string(b), "\r\n", "\n")
 }
 
 // The terminal focus lock must stand down for any dialog, including ones it

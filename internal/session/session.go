@@ -46,6 +46,19 @@ type Session struct {
 	LastPlaybackDelayApplied string
 	ScreenHistory            []ScreenHistoryEntry
 
+	// How the tab bar names and marks this session. Guarded by mu.
+	//
+	// TabName is what the operator renamed it to, ConnectionName the saved
+	// connection it was opened from. TabBase and TabOrdinal remember the number
+	// that tells it from another tab of the same name, so closing one tab does
+	// not rename the rest. TabDropped is the last answer to "is the host still
+	// there?".
+	TabName        string
+	ConnectionName string
+	TabBase        string
+	TabOrdinal     int
+	TabDropped     bool
+
 	sensitiveTokens *sensitive.Tokenizer
 }
 

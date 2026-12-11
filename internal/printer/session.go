@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -88,6 +89,12 @@ func (s *Session) Start() error {
 		s.mu.Unlock()
 		return fmt.Errorf("this session already has a printer running")
 	}
+	if s.opts.FileDir != "" {
+		if err := os.MkdirAll(s.opts.FileDir, 0o750); err != nil {
+			s.mu.Unlock()
+			return fmt.Errorf("create the print directory: %w", err)
+		}
+	}
 	cmd := commandFor(s.execPath, args...)
 	configureCmd(cmd)
 	stderr, err := cmd.StderrPipe()
@@ -116,7 +123,15 @@ func (s *Session) Start() error {
 		s.readStderr(stderr)
 		close(drained)
 	}()
-	go s.reap(cmd, drained, done)
+	collected := make(chan struct{})
+	exited := make(chan struct{})
+	go func() {
+		defer close(collected)
+		if s.opts.FileDir != "" {
+			s.collect(cmd.Process, exited)
+		}
+	}()
+	go s.reap(cmd, drained, exited, collected, done)
 
 	select {
 	case <-done:
@@ -154,9 +169,13 @@ func (s *Session) readStderr(r io.ReadCloser) {
 // The stderr pipe is drained first because Wait closes it, and because a
 // process that failed on startup is only useful if what it said about that
 // arrives before the failure is reported.
-func (s *Session) reap(cmd *exec.Cmd, drained <-chan struct{}, done chan struct{}) {
+func (s *Session) reap(cmd *exec.Cmd, drained <-chan struct{}, exited chan struct{}, collected <-chan struct{}, done chan struct{}) {
 	<-drained
 	err := cmd.Wait()
+	// Jobs it left behind are collected before anybody is told it has gone,
+	// since that is when the directory holding them may be removed.
+	close(exited)
+	<-collected
 	s.mu.Lock()
 	s.running = false
 	s.cmd = nil
