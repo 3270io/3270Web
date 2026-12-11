@@ -51,6 +51,16 @@ const (
 // than trusted to be one of ours.
 var jobNamePattern = regexp.MustCompile(`^job-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}(\.truncated)?\.prt$`)
 
+// The parts of a job's name. newJobName writes them, List reads the
+// truncation marker back out of them, and jobNamePattern accepts them; a change
+// to one that the others miss makes finished jobs vanish from the listing or be
+// reported whole when they were cut short.
+const (
+	jobTimeLayout   = "20060102T150405Z"
+	truncatedMarker = ".truncated"
+	jobExtension    = ".prt"
+)
+
 // partialSuffix marks a job still being written. A job appears in the listing
 // under its real name only once it is complete, so a download cannot catch
 // half of one.
@@ -77,12 +87,12 @@ func newJobName(now time.Time, truncated bool) (string, error) {
 	if _, err := rand.Read(raw[:]); err != nil {
 		return "", fmt.Errorf("generate a job name: %w", err)
 	}
-	suffix := ""
+	marker := ""
 	if truncated {
-		suffix = ".truncated"
+		marker = truncatedMarker
 	}
-	return fmt.Sprintf("job-%s-%s%s.prt",
-		now.UTC().Format("20060102T150405Z"), hex.EncodeToString(raw[:]), suffix), nil
+	return fmt.Sprintf("job-%s-%s%s%s",
+		now.UTC().Format(jobTimeLayout), hex.EncodeToString(raw[:]), marker, jobExtension), nil
 }
 
 // Receive writes one job from r and returns the name it was given.
@@ -178,7 +188,7 @@ func (s Spool) List() ([]Job, error) {
 			Name:       entry.Name(),
 			Bytes:      info.Size(),
 			ReceivedAt: info.ModTime().UTC(),
-			Truncated:  strings.HasSuffix(entry.Name(), ".truncated.prt"),
+			Truncated:  strings.HasSuffix(entry.Name(), truncatedMarker+jobExtension),
 		})
 	}
 	// By name, which carries the arrival time to the second and a random tail
