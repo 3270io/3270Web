@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/jnnngs/3270Web/internal/assets"
 	"github.com/jnnngs/3270Web/internal/audit"
 	"github.com/jnnngs/3270Web/internal/printer"
 	"github.com/jnnngs/3270Web/internal/session"
@@ -59,22 +60,16 @@ const maxPrinterJobDownloadBytes = printer.MaxJobBytes + (1 << 20)
 // is the only thing that mints a session ID, and it is checked anyway.
 var printerSessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
-// pr3287Names is what the binary is called, most specific first. wpr3287 is
-// the Windows build's name; the plain one is checked on every platform because
-// a hand-built or cross-installed copy may use it.
-func pr3287Names() []string {
-	if runtime.GOOS == "windows" {
-		return []string{"wpr3287.exe", "pr3287.exe"}
-	}
-	return []string{"pr3287"}
-}
+// printerPlatform is the system this runs on; tests set it.
+var printerPlatform = runtime.GOOS
 
 // resolvePr3287Path finds the printer binary, or returns "".
 //
-// Unlike s3270 there is no embedded copy to fall back on, so "not installed"
-// is a normal answer and the surface says so rather than failing obscurely at
-// launch. PR3287_PATH names it for an install that keeps it somewhere of its
-// own.
+// Windows uses the embedded copy, and not one found on the machine: releases
+// before x3270 4.5 cannot write jobs to a directory. Elsewhere there is no
+// embedded copy, so "not installed" is a normal answer and the surface says so
+// rather than failing obscurely at launch. PR3287_PATH names it for an install
+// that keeps it somewhere of its own.
 func resolvePr3287Path(installDir string) string {
 	if configured := strings.TrimSpace(os.Getenv("PR3287_PATH")); configured != "" {
 		if info, err := os.Stat(configured); err == nil && !info.IsDir() {
@@ -87,22 +82,28 @@ func resolvePr3287Path(installDir string) string {
 		// surfacing rather than papering over with a search.
 		return ""
 	}
-	for _, name := range pr3287Names() {
-		// Beside s3270, which is where an install that unpacked the x3270
-		// suite together puts it.
-		local := filepath.Join(".", "s3270-bin", name)
-		if fileExists(local) {
-			return local
+	if printerPlatform == "windows" {
+		path, err := assets.ExtractPr3287()
+		if err != nil {
+			log.Printf("printer: %v", err)
 		}
-		if installDir != "" {
-			beside := filepath.Join(installDir, name)
-			if fileExists(beside) {
-				return beside
-			}
+		return path
+	}
+	const name = "pr3287"
+	// Beside s3270, which is where an install that unpacked the x3270
+	// suite together puts it.
+	local := filepath.Join(".", "s3270-bin", name)
+	if fileExists(local) {
+		return local
+	}
+	if installDir != "" {
+		beside := filepath.Join(installDir, name)
+		if fileExists(beside) {
+			return beside
 		}
-		if path, err := exec.LookPath(name); err == nil {
-			return path
-		}
+	}
+	if path, err := exec.LookPath(name); err == nil {
+		return path
 	}
 	return ""
 }
@@ -363,13 +364,17 @@ func (app *App) startPrinterFor(s *session.Session, req printerRequest) (printer
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return printerSession{}, http.StatusInternalServerError, fmt.Errorf("could not create the print spool directory: %w", err)
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return printerSession{}, http.StatusInternalServerError, fmt.Errorf("could not work out where print jobs should go: %w", err)
-	}
-	opts.SpoolCommand, err = printer.SpoolCommandFor(self, dir)
-	if err != nil {
-		return printerSession{}, http.StatusInternalServerError, err
+	if printerPlatform == "windows" {
+		opts.FileDir = filepath.Join(dir, printer.IncomingDirName)
+	} else {
+		self, err := os.Executable()
+		if err != nil {
+			return printerSession{}, http.StatusInternalServerError, fmt.Errorf("could not work out where print jobs should go: %w", err)
+		}
+		opts.SpoolCommand, err = printer.SpoolCommandFor(self, dir)
+		if err != nil {
+			return printerSession{}, http.StatusInternalServerError, err
+		}
 	}
 
 	// Validated before anything is registered or launched, so a bad LU name

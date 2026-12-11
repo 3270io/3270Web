@@ -30,8 +30,12 @@ thanks to them.
 
 | Distribution | Source of the binary |
 |---|---|
-| Native binary / Windows build | `s3270-bin/` in this repository (currently s3270 4.5ga5) |
+| Native binary / Windows build | `s3270-bin/` in this repository, and `internal/assets/bindata.go`, which is built into the program (currently s3270 4.5ga6, and pr3287 4.5ga6 for Windows) |
 | Docker image (`ghcr.io/3270io/3270web`) | The `s3270` package installed from the Debian archive at image build time |
+
+The bundled binaries are built from the release source by
+`scripts/build-x3270.sh`. **pr3287**, the printer member of the same family,
+comes under the same licence, and everything here about s3270 applies to it.
 
 s3270 is used unmodified, as a separate executable invoked over its scripting
 interface. 3270Web does not link against or embed x3270 source code.
@@ -53,7 +57,8 @@ and its conditions are satisfied by this file. Anyone wanting the source of
 the s3270 that ships with 3270Web can get it from the x3270 project directly:
 
 - Source: <https://github.com/pmattes/x3270>
-- Version bundled in `s3270-bin/`: **s3270 4.5ga5**
+- Version bundled in `s3270-bin/`: **s3270 4.5ga6**, from
+  <https://x3270.bgp.nu/download/04.05/suite3270-4.5ga6-src.tgz>
 - Version in the Docker image: whichever `s3270` the Debian archive provided
   when the image was built — `apt-get source s3270` inside the image, or
   <https://packages.debian.org/source/s3270>, gets the matching source.

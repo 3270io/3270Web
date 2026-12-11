@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -190,7 +191,8 @@ func TestSettingsFileIsOwnerOnly(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
-	if perm := info.Mode().Perm(); perm != fs.FileMode(0o600) {
+	// Windows has no POSIX mode bits; Go reports 0666 for any writable file.
+	if perm := info.Mode().Perm(); runtime.GOOS != "windows" && perm != fs.FileMode(0o600) {
 		t.Errorf("settings file mode = %o, want 600 (it holds an API key)", perm)
 	}
 }

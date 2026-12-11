@@ -863,8 +863,7 @@ body[data-focus="on"][data-focus-rail="shown"] [data-focus-rail-zone]::after {
 /* Inside the rail the menu bar lays itself out along one line; see
    menu-bar.css for the rest of it. */
 body[data-focus="on"] [data-focus-rail-zone] .session-tab-bar {
-  margin: 0;
-  border-bottom: none;
+  min-height: 0;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -875,15 +874,15 @@ body[data-focus="on"] [data-chrome-title] {
   display: none;
 }
 
-body[data-focus="on"] .session-tab {
-  margin-bottom: 0;
-}
-
 /* In the rail the button keeps its icon and drops its words. Space is the
    scarce thing there, and by the time somebody is in focus mode they have
    met the labelled version on the ordinary screen. */
 body[data-focus="on"] [data-focus-rail-zone] .session-tab-new-label {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 body[data-focus="on"] [data-focus-rail-zone] .session-tab-new {
@@ -965,18 +964,19 @@ body[data-focus="on"] .sample-status {
 /* ---------------------------------------------------------------- */
 /* Session tabs                                                       */
 /* ---------------------------------------------------------------- */
-/* Sits directly above the toolbar and reads as a row of connections,
-   not another group of buttons — which is why the active tab is joined
-   to what is below it rather than outlined as a control. */
+/* A row of connections under the menu bar. The tabs are flat: the current one
+   is a filled cell with the accent along its foot, the rest are text until
+   pointed at.
+
+   `contain` keeps the number of tabs out of the width of the column they sit
+   in, which is sized by the terminal. */
 .session-tab-bar {
   display: flex;
   align-items: stretch;
-  gap: 4px;
-  margin-bottom: 10px;
-  padding-bottom: 0;
-  border-bottom: 1px solid var(--hairline);
-  overflow-x: auto;
-  scrollbar-width: thin;
+  min-height: 36px;
+  padding: 0 6px 0 10px;
+  border-top: 1px solid var(--hairline-soft);
+  contain: inline-size;
 }
 
 .session-tab-bar[hidden] {
@@ -985,155 +985,266 @@ body[data-focus="on"] .sample-status {
 
 /* The tabs scroll; the New session button does not go with them. Somebody
    with six sessions open should not have to scroll the bar to find the
-   control that made them.
-
-   `0 1 auto` rather than `1 1 auto` so the button sits immediately after the
-   last tab — the position it holds in every tabbed interface people already
-   use — instead of floating alone at the far right. Once the tabs are wide
-   enough to fill the row the list takes the space and the button ends up
-   pinned right anyway, which is where it is wanted by then. */
+   control that made them. The list is `0 1 auto` so the button follows the
+   last tab until the row is full. */
 .session-tab-list {
   display: flex;
   align-items: stretch;
-  gap: 4px;
   flex: 0 1 auto;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   overflow-x: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  --fade-start: 0px;
+  --fade-end: 0px;
+}
+
+.session-tab-list::-webkit-scrollbar {
+  display: none;
+}
+
+.session-tab-list[data-more-before] {
+  --fade-start: 28px;
+}
+
+.session-tab-list[data-more-after] {
+  --fade-end: 28px;
+}
+
+.session-tab-list[data-more-before],
+.session-tab-list[data-more-after] {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start), #000 calc(100% - var(--fade-end)), transparent);
+}
+
+.session-tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 124px;
+  max-width: min(30ch, 70vw);
+  padding-right: 4px;
+  color: var(--fg-muted);
+  transition: background-color var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out);
+}
+
+/* A hairline between two quiet tabs; the current one needs none. */
+.session-tab:not(.is-active) + .session-tab:not(.is-active)::before {
+  content: "";
+  position: absolute;
+  inset: 10px auto 10px 0;
+  width: 1px;
+  background: var(--hairline);
+}
+
+.session-tab:not(.is-active):hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
+}
+
+.session-tab.is-active {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  box-shadow: inset 0 -2px 0 var(--accent);
+  color: var(--fg);
+}
+
+/* The current name is always whole, up to the cap above. A touch screen has no
+   tooltip to read the rest of any other, and can swipe the row instead. */
+.session-tab.is-active,
+body.touch-device .session-tab {
+  flex-shrink: 0;
+}
+
+.session-tab.is-pending::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--accent);
+  transform-origin: left;
+  animation: session-tab-pending 1.2s var(--ease-out) infinite;
+}
+
+@keyframes session-tab-pending {
+  from { transform: scaleX(0); opacity: 1; }
+  to { transform: scaleX(1); opacity: 0.2; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-tab.is-pending::after {
+    animation: none;
+  }
+}
+
+/* These are cells and icons, not buttons on a toolbar: the shared button
+   border, lift, ring and corner are all undone here, in every state. */
+.session-tab-bar button,
+.session-tab-bar button:hover:not(:disabled),
+.session-tab-bar button:active:not(:disabled),
+.session-tab-bar button:focus-visible {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  transform: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+}
+
+.session-tab-bar button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.session-tab-bar .session-tab-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0 8px 0 12px;
+  font-size: 0.8rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.session-tab-bar .session-tab-label[hidden] {
+  display: none;
+}
+
+.session-tab.is-active .session-tab-label {
+  font-weight: 600;
+  cursor: default;
+}
+
+.session-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Only a session with something to report is marked. Shape carries it as well
+   as colour: a hollow ring for a lost host, a disc for a recording, a square
+   for an exploration. */
+.session-tab-state {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  background: var(--info);
+}
+
+.session-tab-state[data-state="recording"] {
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.session-tab-state[data-state="disconnected"] {
+  border: 2px solid var(--danger);
+  border-radius: 50%;
+  background: transparent;
+}
+
+.session-tab-bar .session-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--r-xs);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.session-tab-bar .session-tab:hover .session-tab-close,
+.session-tab-bar .session-tab:focus-within .session-tab-close,
+.session-tab-bar .session-tab.is-active .session-tab-close,
+body.touch-device .session-tab-bar .session-tab-close {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .session-tab-bar .session-tab-close {
+    opacity: 1;
+  }
+}
+
+.session-tab-bar .session-tab-close:hover:not(:disabled) {
+  border-radius: var(--r-xs);
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
+}
+
+.session-tab-close svg,
+.session-tab-new svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.session-tab-bar .session-tab-rename {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  margin: 0 4px 0 6px;
+  padding: 0 6px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--r-xs);
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  font-size: 0.8rem;
 }
 
 /* Carries its own words. It is deliberately not an .icon-button: this is
    the entry point to a feature, and an unlabelled square in a row of
    unlabelled squares is how the feature stayed invisible. */
-.session-tab-new {
+.session-tab-bar .session-tab-new {
   display: inline-flex;
   align-items: center;
+  align-self: center;
   gap: 6px;
   flex: 0 0 auto;
-  align-self: center;
-  margin-left: 8px;
-  padding: 4px 10px;
-  background: transparent;
-  border: 1px dashed var(--border);
-  border-radius: var(--r-sm);
-  color: var(--fg-muted);
-  font-size: 0.74rem;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
-}
-
-.session-tab-new svg {
-  width: 14px;
-  height: 14px;
-  fill: currentColor;
-  flex: 0 0 auto;
-}
-
-.session-tab-new:hover:not(:disabled),
-.session-tab-new:focus-visible {
-  color: var(--accent);
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  border-style: solid;
-}
-
-.session-tab-new:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.session-tab-new:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-/* Narrow screens keep the icon and drop the words — by the time the bar is
-   this tight the button has already done its teaching. */
-@media (max-width: 640px) {
-  .session-tab-new-label {
-    display: none;
-  }
-
-  .session-tab-new {
-    padding: 4px 6px;
-  }
-}
-
-.session-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: 0 0 auto;
-  /* 22ch cut a sample app's name ("Pet Store - Retail & Back Offic…") at the
-     point where a person has started to recognise it. The tab list scrolls
-     sideways when there are many tabs, so each can afford to be wider. */
-  max-width: min(44ch, 70vw);
-  padding: 0 2px 0 0;
-  border: 1px solid transparent;
-  border-bottom: none;
-  border-radius: var(--r-sm) var(--r-sm) 0 0;
-  background: transparent;
-  /* Overlap the bar's own border so the active tab reads as continuous
-     with the terminal below it. */
-  margin-bottom: -1px;
-}
-
-.session-tab.is-active {
-  background: var(--panel-2);
-  border-color: var(--hairline);
-  box-shadow: inset 0 2px 0 var(--accent);
-}
-
-.session-tab-label {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 6px 4px 6px 10px;
-  background: transparent;
-  border: none;
-  color: var(--fg-muted);
-  font-size: 0.78rem;
-  letter-spacing: 0.02em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.session-tab.is-active .session-tab-label {
-  color: var(--fg);
-  font-weight: 600;
-  cursor: default;
-}
-
-.session-tab:not(.is-active):hover .session-tab-label {
-  color: var(--fg);
-}
-
-.session-tab-close {
-  flex: 0 0 auto;
-  padding: 0 6px;
-  background: transparent;
-  border: none;
+  height: 26px;
+  margin-left: 6px;
+  padding: 0 8px;
   border-radius: var(--r-xs);
   color: var(--fg-muted);
-  font-size: 0.95rem;
-  line-height: 1;
+  font-size: 0.8rem;
+  white-space: nowrap;
   cursor: pointer;
-  opacity: 0.55;
 }
 
-.session-tab-close:hover,
-.session-tab-close:focus-visible {
-  opacity: 1;
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 14%, transparent);
+.session-tab-bar .session-tab-new:hover:not(:disabled) {
+  border-radius: var(--r-xs);
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
 }
 
-.session-tab-label:focus-visible,
-.session-tab-close:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
+.session-tab-new[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+/* Narrow screens show the icon alone, and keep the words as its name. */
+@media (max-width: 640px) {
+  .session-tab-new-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* ---------------------------------------------------------------- */

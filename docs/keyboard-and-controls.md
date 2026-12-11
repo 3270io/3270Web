@@ -278,7 +278,13 @@ session you have and a **+ New session** button at the end of the row.
   **Session → Open a connection…** opens that same dialog directly, even where
   you sign in to a selection screen.
 - Click a tab to switch to it.
-- The **×** on a tab closes that session; the others keep running. A single
+- Double-click the current tab, or press ++f2++ with a tab focused, to rename
+  it. Clear the name to go back to the automatic one.
+- A mark on a tab means that session is **disconnected** (a hollow ring),
+  **recording** (a red disc) or being **explored** (a square). Hover over the
+  tab to read which, along with the host's address.
+- The **×** on a tab closes that session after asking, because it hangs up on
+  the host; the others keep running. A single
   tab has no **×** — closing your only session is a disconnect, and
   **Session → Disconnect** is where that lives.
 - **Disconnect** ends only the session you are looking at — the confirmation
@@ -294,7 +300,8 @@ session you have and a **+ New session** button at the end of the row.
 | Shortcut | Does |
 |---|---|
 | ++alt+n++ | Open another session — the [Open a connection](#connection-profiles) dialog |
-| ++alt+w++ | Close the current session (when more than one is open) |
+| ++alt+w++ | Close the current session, after asking (when more than one is open) |
+| ++alt+page-down++ / ++alt+page-up++ | Switch to the next or previous session |
 | ++alt+1++ … ++alt+9++ | Switch to that session in the bar |
 
 These are ++alt++ chords rather than ++ctrl++ ones because the browser owns
@@ -306,15 +313,17 @@ All of it is in the command palette too: press ++ctrl+k++ and type
 `session` for the new, switch and close commands.
 
 Sessions are fully independent — each has its own host connection, screen,
-OIA, screen history and unsubmitted input. Switching tabs reloads the page,
+OIA and screen history. Switching tabs reloads the page,
 which is deliberate: a session owns more than the screen, and a reload is
 the one way to be certain none of the outgoing session's state is left
 pointing at the incoming one. The sessions themselves stay live on the
-server across it, so nothing is lost.
+server across it. What you have typed but not yet sent is the exception: it
+lives in the page, so you are asked before a switch would discard it.
 
-Tabs are labelled by host. Two sessions to the same host are told apart by
-port, and two to the same host *and* port are numbered in the order you
-opened them.
+Tabs are named after the saved connection they were opened from, or else the
+host. Two sessions to the same host are told apart by port, and two to the
+same host *and* port are numbered in the order you opened them — a number a
+tab keeps when others close.
 
 !!! note "Sessions are per browser"
 

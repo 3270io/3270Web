@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +45,11 @@ type Client struct {
 	auth       *AuthManager
 	httpClient *http.Client
 
+	mu sync.Mutex
+	// responsesOnly is the models the last catalogue served only on
+	// /responses; nil until one has been read.
+	responsesOnly map[string]bool
+
 	// Identification headers — exposed for tests.
 	userAgent           string
 	editorVersion       string
@@ -61,8 +69,8 @@ func NewClient(auth *AuthManager) *Client {
 	}
 }
 
-// StreamChat forwards req to Copilot's chat/completions endpoint and copies
-// the SSE response into out. The returned error is non-nil on transport
+// StreamChat forwards req to Copilot and copies the SSE response into out, in
+// chat/completions form whichever endpoint serves the model. The returned error is non-nil on transport
 // failures or non-2xx responses; once the stream starts copying, partial
 // writes to out are surfaced to the caller too.
 //
@@ -84,6 +92,18 @@ func (c *Client) StreamChat(ctx context.Context, req ChatRequest, out io.Writer)
 	}
 	payload["stream"] = true
 
+	initiator := initiatorFromMessages(payload)
+	model, _ := payload["model"].(string)
+	if strings.HasPrefix(model, "gpt-") {
+		// Reasoning models refuse the older name for this limit.
+		delete(payload, "max_tokens")
+	}
+	path := "/chat/completions"
+	if c.usesResponses(ctx, model) {
+		path = "/responses"
+		payload = toResponsesRequest(payload)
+	}
+
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return fmt.Errorf("encode chat request: %w", err)
@@ -95,7 +115,7 @@ func (c *Client) StreamChat(ctx context.Context, req ChatRequest, out io.Writer)
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
 
-	httpReq, err := http.NewRequestWithContext(streamCtx, "POST", apiEndpoint+"/chat/completions", bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(streamCtx, "POST", apiEndpoint+path, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -107,7 +127,7 @@ func (c *Client) StreamChat(ctx context.Context, req ChatRequest, out io.Writer)
 	httpReq.Header.Set("Editor-Plugin-Version", c.editorPluginVersion)
 	httpReq.Header.Set("Copilot-Integration-Id", c.integrationID)
 	httpReq.Header.Set("Openai-Intent", "conversation-edits")
-	httpReq.Header.Set("X-Initiator", initiatorFromMessages(payload))
+	httpReq.Header.Set("X-Initiator", initiator)
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
@@ -128,8 +148,16 @@ func (c *Client) StreamChat(ctx context.Context, req ChatRequest, out io.Writer)
 		return fmt.Errorf("copilot chat response: %w", err)
 	}
 
+	var responses *responsesStream
+	if path == "/responses" {
+		responses = &responsesStream{out: out}
+		out = responses
+	}
 	if err := copyWithIdleTimeout(out, resp.Body, streamIdleTimeout, cancelStream); err != nil {
 		return fmt.Errorf("copilot stream: %w", err)
+	}
+	if responses != nil && !responses.done {
+		return aipolicy.ErrStreamIncomplete
 	}
 	return nil
 }
@@ -168,7 +196,25 @@ func copyWithIdleTimeout(dst io.Writer, src io.Reader, idle time.Duration, onIdl
 	}
 }
 
-// ListModels fetches the available model IDs from the Copilot /models endpoint.
+// usesResponses reports whether model is served only on /responses, reading
+// the catalogue first if this client has not seen it yet.
+func (c *Client) usesResponses(ctx context.Context, model string) bool {
+	c.mu.Lock()
+	known := c.responsesOnly != nil
+	c.mu.Unlock()
+	if !known {
+		// On failure the request goes to chat/completions and reports its own error.
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		_, _ = c.ListModels(ctx)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.responsesOnly[model]
+}
+
+// ListModels fetches the chat models this account can use from the Copilot
+// /models endpoint, the account's default first. The list may be empty.
 func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 	token, apiEndpoint, err := c.auth.CopilotToken(ctx)
 	if err != nil {
@@ -199,34 +245,50 @@ func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 	}
 	var payload struct {
 		Data []struct {
-			ID string `json:"id"`
+			ID                 string   `json:"id"`
+			PickerEnabled      bool     `json:"model_picker_enabled"`
+			IsChatDefault      bool     `json:"is_chat_default"`
+			SupportedEndpoints []string `json:"supported_endpoints"`
+			Policy             struct {
+				State string `json:"state"`
+			} `json:"policy"`
+			Capabilities struct {
+				Type     string `json:"type"`
+				Supports struct {
+					ToolCalls bool `json:"tool_calls"`
+				} `json:"supports"`
+			} `json:"capabilities"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(bodyBytes, &payload); err != nil {
 		return nil, fmt.Errorf("decode models response: %w", err)
 	}
-	// Intersect the upstream list with SupportedModels (the curated allowlist).
-	// Copilot's /models endpoint sometimes advertises preview Claude models
-	// that 400 on /chat/completions with model_not_supported, and non-Claude
-	// models don't speak the OpenAI tool_call_id format we use.
-	advertised := make(map[string]bool, len(payload.Data))
+	ids := make([]string, 0, len(payload.Data))
+	responsesOnly := map[string]bool{}
 	for _, m := range payload.Data {
-		if m.ID != "" {
-			advertised[m.ID] = true
+		// The catalogue also lists embedding models, models that cannot call
+		// tools, hidden ones and ones an administrator has turned off.
+		if m.ID == "" || !m.PickerEnabled || m.Policy.State == "disabled" ||
+			m.Capabilities.Type != "chat" || !m.Capabilities.Supports.ToolCalls {
+			continue
+		}
+		// An entry naming no endpoints predates the field and means chat/completions.
+		if len(m.SupportedEndpoints) > 0 && !slices.Contains(m.SupportedEndpoints, "/chat/completions") {
+			if !slices.Contains(m.SupportedEndpoints, "/responses") {
+				continue
+			}
+			responsesOnly[m.ID] = true
+		}
+		// The account's default goes first: it is what a retired choice becomes.
+		if m.IsChatDefault {
+			ids = slices.Insert(ids, 0, m.ID)
+		} else {
+			ids = append(ids, m.ID)
 		}
 	}
-	ids := make([]string, 0, len(SupportedModels))
-	for _, id := range SupportedModels {
-		if advertised[id] {
-			ids = append(ids, id)
-		}
-	}
-	// If nothing in the allowlist is currently advertised (e.g. the user is
-	// on an enterprise plan with a different catalog), fall back to the
-	// allowlist itself so the dropdown still populates.
-	if len(ids) == 0 {
-		ids = append(ids, SupportedModels...)
-	}
+	c.mu.Lock()
+	c.responsesOnly = responsesOnly
+	c.mu.Unlock()
 	return ids, nil
 }
 

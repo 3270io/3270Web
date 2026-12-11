@@ -3,6 +3,12 @@
 3270Web.exe
 *.exe
 
+#agents
+.claude/
+.copilot/
+.github/
+!.github/workflows/**
+
 #node
 node_modules/
 npm-debug.log
