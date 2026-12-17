@@ -919,7 +919,11 @@ func (app *App) assetDir() string {
 
 func openStartupLog(baseDir string) (*os.File, error) {
 	path := filepath.Join(baseDir, "3270Web.log")
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+	// Owner-only on creation: this file carries the first-run setup code, the
+	// addresses callers signed in from and the usernames they signed in as, and
+	// a world-readable log hands a second local account on the machine the
+	// credential for creating the first administrator.
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -3783,8 +3787,10 @@ func (app *App) LogsClearHandler(c *gin.Context) {
 		return
 	}
 
-	// Clear the log file
-	err := os.WriteFile(app.logFilePath, []byte(""), 0644)
+	// Clear the log file. Owner-only on creation matches openStartupLog, so
+	// a log cleared through the UI and recreated by the next write does not
+	// come back readable to every local account on the host.
+	err := os.WriteFile(app.logFilePath, []byte(""), 0o600)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to clear log file"})
 		return
