@@ -70,6 +70,11 @@ const (
 	// let go across the wait.
 	screenReadAttempts   = 50
 	screenReadRetryDelay = 100 * time.Millisecond
+	// How many times, and how often, a fresh connection polls for its first
+	// formatted screen before settling for whatever the terminal has: a
+	// five-second budget in all.
+	formattedScreenAttempts   = 50
+	formattedScreenRetryDelay = 100 * time.Millisecond
 	// Disconnect and quit are both on the teardown path, where an unresponsive
 	// subprocess must not be allowed to hold up session cleanup. They get their
 	// own short budgets rather than commandTimeout's fifteen seconds: the point
@@ -1145,7 +1150,7 @@ func (h *S3270) terminalError(fallback string) error {
 // A connection that has genuinely gone is still a failure, and says so.
 func (h *S3270) waitFormattedLocked() error {
 	last := ""
-	for i := 0; i < 50; i++ {
+	for i := 0; i < formattedScreenAttempts; i++ {
 		_, status, err := h.doCommandLocked("")
 		if err != nil {
 			return err
@@ -1154,7 +1159,7 @@ func (h *S3270) waitFormattedLocked() error {
 		if strings.HasPrefix(status, "U F") {
 			return nil
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(formattedScreenRetryDelay)
 	}
 	if last != "" && !isDisconnectedStatus(last) {
 		return nil
