@@ -22,3 +22,8 @@
 **Finding:** HLLAPI CopyPresentationSpace (5/8) returned the raw buffer, password characters included, and SearchPresentationSpace (6) let a token holder confirm guesses against a hidden field; only CopyFieldToString (34) was redacted.
 **Learning:** screen_redaction.go says every serializer must go through its helpers, but hllapi.go built its own flattening (`screenRunes`) and redacted only at the field-level call.
 **Prevention:** Any new code that reads `Screen.Buffer` for output or matching should consult `hiddenCells`; grep for `.Buffer[` outside the host package when reviewing a new endpoint.
+
+## 2026-12-18 - The chaos step-type converter was the fourth lenient key parse
+**Finding:** `aidKeyToStepType` in internal/chaos turned "PF+3", "PF(abc)", "PF()" and "PA(-1)" into steps like "PressPF+3" or "PressPFABC", and "F+3" into PressPF3, which playback cannot press.
+**Learning:** The 2026-11-13 entry named this function as still unvalidated; the sibling normaliser had been fixed but this one is a separate copy of the same shape.
+**Prevention:** Keep an open-item line from a journal entry on the next sweep's list, and gate every PF/PA/F numeric body with `isDigitsOnlyString`.

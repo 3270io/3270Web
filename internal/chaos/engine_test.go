@@ -350,6 +350,13 @@ func TestAidKeyToStepType(t *testing.T) {
 		{"PF(12)", "PressPF12"},
 		{"PA(1)", "PressPA1"},
 		{"unknown", "PressEnter"},
+		{"PF+3", "PressEnter"},
+		{"PF(+3)", "PressEnter"},
+		{"PF(abc)", "PressEnter"},
+		{"PF()", "PressEnter"},
+		{"F+3", "PressEnter"},
+		{"PA(-1)", "PressEnter"},
+		{"PA+1", "PressEnter"},
 	}
 	for _, c := range cases {
 		if got := aidKeyToStepType(c.key); got != c.want {

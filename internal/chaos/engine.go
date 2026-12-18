@@ -3540,27 +3540,31 @@ func aidKeyToStepType(key string) string {
 	}
 	if strings.HasPrefix(upper, "PF(") && strings.HasSuffix(upper, ")") {
 		inner := strings.TrimSuffix(strings.TrimPrefix(upper, "PF("), ")")
-		return "PressPF" + inner
+		if isDigitsOnlyString(inner) {
+			return "PressPF" + inner
+		}
 	}
 	if strings.HasPrefix(upper, "PF") {
 		inner := strings.TrimPrefix(upper, "PF")
-		if _, err := strconv.Atoi(inner); err == nil {
+		if isDigitsOnlyString(inner) {
 			return "PressPF" + inner
 		}
 	}
 	if strings.HasPrefix(upper, "F") {
 		inner := strings.TrimPrefix(upper, "F")
-		if n, err := strconv.Atoi(inner); err == nil && n >= 1 && n <= 24 {
+		if n, err := strconv.Atoi(inner); err == nil && isDigitsOnlyString(inner) && n >= 1 && n <= 24 {
 			return fmt.Sprintf("PressPF%d", n)
 		}
 	}
 	if strings.HasPrefix(upper, "PA(") && strings.HasSuffix(upper, ")") {
 		inner := strings.TrimSuffix(strings.TrimPrefix(upper, "PA("), ")")
-		return "PressPA" + inner
+		if isDigitsOnlyString(inner) {
+			return "PressPA" + inner
+		}
 	}
 	if strings.HasPrefix(upper, "PA") {
 		inner := strings.TrimPrefix(upper, "PA")
-		if _, err := strconv.Atoi(inner); err == nil {
+		if isDigitsOnlyString(inner) {
 			return "PressPA" + inner
 		}
 	}
