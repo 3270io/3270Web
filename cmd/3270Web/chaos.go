@@ -2742,24 +2742,6 @@ func marshalChaosMindMap(mindMap *chaos.MindMap) json.RawMessage {
 	return json.RawMessage(data)
 }
 
-func chaosMindMapToJSON(mindMap *chaos.MindMap) interface{} {
-	if mindMap == nil {
-		return nil
-	}
-	return rawJSONToInterface(marshalChaosMindMap(mindMap))
-}
-
-func rawJSONToInterface(raw json.RawMessage) interface{} {
-	if len(raw) == 0 {
-		return nil
-	}
-	var decoded interface{}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil
-	}
-	return decoded
-}
-
 func chaosAttemptToJSON(attempt chaos.Attempt) gin.H {
 	fieldWrites := make([]gin.H, 0, len(attempt.FieldWrites))
 	for _, fw := range attempt.FieldWrites {
