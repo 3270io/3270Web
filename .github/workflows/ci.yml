@@ -98,6 +98,30 @@ jobs:
           S3270_TEST_BINARY: ${{ github.workspace }}/s3270-bin/s3270-linux-amd64
         run: go test -race ./...
 
+  vuln:
+    name: Govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Scan for known vulnerabilities
+        # Symbol-level: it fails only when the vulnerable code is actually
+        # reachable from this module, not merely present in the dependency
+        # graph, so it does not nag about unused transitive packages. This is
+        # the check that would have caught the x/net and quic-go advisories
+        # that were shipping before the deps were bumped.
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
   web-assets:
     name: Browser scripts
     runs-on: ubuntu-latest
