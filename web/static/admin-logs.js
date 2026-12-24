@@ -10,6 +10,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error || "Could not load logs.");
       content.textContent = payload.content || "No log entries yet.";
+      content.scrollTop = content.scrollHeight; // newest entries are last
       status.textContent = "Logs refreshed.";
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
