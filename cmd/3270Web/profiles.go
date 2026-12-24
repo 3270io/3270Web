@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -248,6 +249,11 @@ func sortProfiles(profiles []ConnectionProfile) {
 // how an innocuous-looking profile could turn into an option injection.
 // Every free-text field is checked for that, and for the delimiters that
 // would otherwise let one field spill into another.
+// profileFieldPattern is what an LU name, model or code page may contain. It
+// excludes '@' and ':' (the s3270 target separators) and every character the
+// s3270 action parser treats as syntax.
+var profileFieldPattern = regexp.MustCompile(`^[A-Za-z0-9$#._-]{1,64}$`)
+
 func validateProfile(p *ConnectionProfile) error {
 	p.Name = strings.TrimSpace(p.Name)
 	p.Host = strings.TrimSpace(p.Host)
@@ -321,7 +327,12 @@ func validateProfile(p *ConnectionProfile) error {
 		if strings.HasPrefix(value, "-") {
 			return fmt.Errorf("%s must not start with '-'", label)
 		}
-		if strings.ContainsAny(value, " \t\r\n:@,") {
+		// Allow-list, not block-list: the LU name is spliced into the s3270
+		// "Connect(lu@host:port)" action string, so a character the action
+		// parser treats as syntax — '(' ')' '>' quotes — would let a saved
+		// profile run arbitrary s3270 actions. Only characters a real LU,
+		// model or code page uses are permitted.
+		if !profileFieldPattern.MatchString(value) {
 			return fmt.Errorf("%s contains characters that are not allowed", label)
 		}
 	}

@@ -671,7 +671,10 @@ func (app *App) APIRunTask(c *gin.Context) {
 	}
 	defer app.taskRuns().update(s.ID, func(r *taskRun) { r.done = true })
 
-	runner := &task.Runner{Terminal: h}
+	tokens := s.SensitiveTokenizer()
+	runner := &task.Runner{Terminal: h, Redact: func(sc *host.Screen) string {
+		return redactHiddenFieldText(sc, tokens)
+	}}
 	result, err := runner.Run(ctx, t, payload.Parameters)
 	if err != nil {
 		// A parameter the task rejects is the caller's error, not a failure of

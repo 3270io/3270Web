@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/jnnngs/3270Web/internal/host"
 	"github.com/jnnngs/3270Web/internal/session"
 	"github.com/jnnngs/3270Web/internal/task"
 )
@@ -587,7 +588,10 @@ func (app *App) TasksRunHandler(c *gin.Context) {
 	}
 
 	sessionID := s.ID
-	runner := &task.Runner{Terminal: h}
+	tokens := s.SensitiveTokenizer()
+	runner := &task.Runner{Terminal: h, Redact: func(sc *host.Screen) string {
+		return redactHiddenFieldText(sc, tokens)
+	}}
 	go func() {
 		defer cancel()
 		result, err := runner.Run(ctx, t, payload.Parameters)

@@ -1682,7 +1682,10 @@ func recordScreenHistory(s *session.Session, screen *host.Screen) {
 		cursor = fmt.Sprintf("%d,%d", row+1, col+1)
 	}
 	s.RecordScreen(session.ScreenHistoryEntry{
-		Text:   screen.Text(),
+		// Redacted like every other screen path: /screen/history serves this
+		// verbatim, so an unmasked hidden field here would hand back a password
+		// that screen.json masks.
+		Text:   redactHiddenFieldText(screen, s.SensitiveTokenizer()),
 		Rows:   rows,
 		Cols:   cols,
 		Cursor: cursor,
@@ -3437,6 +3440,11 @@ var settingsSecretKeys = map[string]bool{
 	"S3270_KEY_PASSWORD": true,
 	// Proxy specifications routinely carry credentials in the userinfo part.
 	"S3270_PROXY": true,
+	// Both appear in the .env template, so the settings API must never hand
+	// them back: the API token is a bearer credential, and the OIDC client
+	// secret authenticates this server to the identity provider.
+	"API_TOKEN":          true,
+	"OIDC_CLIENT_SECRET": true,
 }
 
 // settingsExtraOptionsPrefix namespaces the per-field option lists the UI
