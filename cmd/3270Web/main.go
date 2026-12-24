@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -692,7 +693,10 @@ func main() {
 	app.shutdown = requestShutdown
 
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt)
+	// SIGTERM is what `docker stop` and most process supervisors send; without
+	// it a container shutdown skipped session cleanup entirely (no chaos run
+	// saved, s3270 children left to the kernel).
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-sigCh
 		requestShutdown()
@@ -733,6 +737,10 @@ func main() {
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 
+	// Closed once session cleanup has finished, so main does not exit — and the
+	// process does not die — before stopAllSessions has saved in-flight chaos
+	// runs and torn down the s3270 children.
+	cleanupDone := make(chan struct{})
 	go func() {
 		<-shutdownCh
 		ctx, cancel := context.WithTimeout(context.Background(), httpShutdownGracePeriod)
@@ -741,6 +749,7 @@ func main() {
 			log.Printf("Shutdown failed: %v", err)
 		}
 		app.stopAllSessions()
+		close(cleanupDone)
 	}()
 
 	startServer := func(errCh chan<- error) {
@@ -762,6 +771,9 @@ func main() {
 		default:
 		}
 		runAppWindow("http://"+addr+"/", requestShutdown)
+		// The window closing requests shutdown; wait for cleanup to finish.
+		requestShutdown()
+		<-cleanupDone
 		return
 	}
 
@@ -774,6 +786,9 @@ func main() {
 		return
 	default:
 	}
+	// Serve returned because shutdown began; wait for session cleanup (chaos
+	// run save, s3270 teardown) before exiting.
+	<-cleanupDone
 }
 
 func waitForServer(addr string, timeout time.Duration) {
@@ -1226,6 +1241,10 @@ func (app *App) cleanupSession(s *session.Session) {
 	// with no exit condition at all: it polled a detached engine, and wrote
 	// the run file whenever it eventually finished — by which time the
 	// session, and in tests the directory it wrote into, had gone.
+	// Persist an in-progress exploration before the engine is torn down:
+	// stopping the status goroutine alone discarded the run, and the engine
+	// was left running against a host that is about to go away.
+	app.finishAndSaveChaosRun(s)
 	app.chaosEngines.stopSync(s.ID)
 	app.chaosEngines.delete(s.ID)
 	app.chaosEngines.deleteLoadedRun(s.ID)
@@ -2363,6 +2382,10 @@ func (app *App) PlayWorkflowHandler(c *gin.Context) {
 			releasePlayback(s)
 		}
 	}()
+	if reason := app.busyTerminalReason(s, driverPlayback); reason != "" {
+		c.HTML(http.StatusConflict, "error.html", gin.H{"Error": "Cannot replay a workflow: " + reason + "."})
+		return
+	}
 	workflow, err := workflowFromSessionOrUpload(s, c)
 	if err != nil {
 		c.HTML(http.StatusBadRequest, "error.html", gin.H{"Error": fmt.Sprintf("Load workflow failed: %v", err)})
@@ -2405,6 +2428,10 @@ func (app *App) DebugWorkflowHandler(c *gin.Context) {
 			releasePlayback(s)
 		}
 	}()
+	if reason := app.busyTerminalReason(s, driverPlayback); reason != "" {
+		c.HTML(http.StatusConflict, "error.html", gin.H{"Error": "Cannot replay a workflow: " + reason + "."})
+		return
+	}
 	workflow, err := workflowFromSessionOrUpload(s, c)
 	if err != nil {
 		c.HTML(http.StatusBadRequest, "error.html", gin.H{"Error": fmt.Sprintf("Load workflow failed: %v", err)})
@@ -4376,6 +4403,35 @@ func playbackActive(s *session.Session) bool {
 	s.Lock()
 	defer s.Unlock()
 	return s.Playback != nil && s.Playback.Active
+}
+
+// Terminal-driver names for busyTerminalReason.
+const (
+	driverChaos    = "chaos"
+	driverTask     = "task"
+	driverPlayback = "playback"
+)
+
+// busyTerminalReason reports a human-readable reason when an automation other
+// than `self` is already driving the session's terminal. Chaos, tasks and
+// workflow playback each own the one terminal while they run, so a second
+// driver must be refused rather than interleaving keystrokes on the live host.
+func (app *App) busyTerminalReason(s *session.Session, self string) string {
+	if s == nil {
+		return ""
+	}
+	if self != driverChaos {
+		if eng, ok := app.chaosEngines.get(s.ID); ok && eng != nil && eng.Active() {
+			return "a chaos exploration is running on this terminal"
+		}
+	}
+	if self != driverTask && app.taskRuns().isRunning(s.ID) {
+		return "a task is running on this terminal"
+	}
+	if self != driverPlayback && playbackActive(s) {
+		return "a workflow is being replayed on this terminal"
+	}
+	return ""
 }
 
 func playbackPaused(s *session.Session) bool {

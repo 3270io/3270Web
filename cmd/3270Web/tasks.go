@@ -72,6 +72,15 @@ func (s *taskRunStore) begin(sessionID string, run *taskRun) error {
 	return nil
 }
 
+// isRunning reports whether a task is currently driving this session's
+// terminal.
+func (s *taskRunStore) isRunning(sessionID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := s.runs[sessionID]
+	return run != nil && !run.done
+}
+
 // snapshot returns a copy of the run's observable state, taken under the
 // lock. Handlers must not read a *taskRun directly: the goroutine driving the
 // run mutates done/result/err, so reading those fields outside the lock is a
@@ -550,6 +559,10 @@ func (app *App) TasksRunHandler(c *gin.Context) {
 	h := app.sessionHost(s)
 	if h == nil || !h.IsConnected() {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "connect to a host before running a task"})
+		return
+	}
+	if reason := app.busyTerminalReason(s, driverTask); reason != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": reason})
 		return
 	}
 

@@ -2,7 +2,10 @@
 
 package chaos
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 // FirstScreenHintKey is a reserved ScreenHints map key used to apply hints only
 // to the very first screen processed when a chaos run starts or resumes.
@@ -22,6 +25,30 @@ type Hint struct {
 	KeyAssignments map[string]string `json:"keyAssignments,omitempty"`
 }
 
+// UnmarshalJSON accepts both the camelCase in-browser form and the snake_case
+// MCP/HTTP tool form. Without this, a hint sent as {"known_data":[...]} by the
+// AI tooling decoded to an empty KnownData.
+func (h *Hint) UnmarshalJSON(data []byte) error {
+	type alias Hint
+	var camel alias
+	if err := json.Unmarshal(data, &camel); err != nil {
+		return err
+	}
+	var snake struct {
+		KnownData      []string          `json:"known_data"`
+		KeyAssignments map[string]string `json:"key_assignments"`
+	}
+	_ = json.Unmarshal(data, &snake)
+	*h = Hint(camel)
+	if h.KnownData == nil {
+		h.KnownData = snake.KnownData
+	}
+	if h.KeyAssignments == nil {
+		h.KeyAssignments = snake.KeyAssignments
+	}
+	return nil
+}
+
 // ScreenHint describes hints scoped to a specific discovered screen hash.
 // KnownData values bias field inputs on that screen, and KnownKeys bias the
 // key selection step toward actions known to work for that screen.
@@ -30,6 +57,38 @@ type ScreenHint struct {
 	KnownKeys      []string          `json:"knownKeys,omitempty"`
 	BlockedKeys    []string          `json:"blockedKeys,omitempty"`
 	KeyAssignments map[string]string `json:"keyAssignments,omitempty"`
+}
+
+// UnmarshalJSON accepts both the camelCase in-browser form and the snake_case
+// MCP/HTTP tool form, so a first-screen hint sent with snake_case keys (e.g.
+// {"blocked_keys":[...]}) keeps its blocked keys instead of dropping them.
+func (h *ScreenHint) UnmarshalJSON(data []byte) error {
+	type alias ScreenHint
+	var camel alias
+	if err := json.Unmarshal(data, &camel); err != nil {
+		return err
+	}
+	var snake struct {
+		KnownData      []string          `json:"known_data"`
+		KnownKeys      []string          `json:"known_keys"`
+		BlockedKeys    []string          `json:"blocked_keys"`
+		KeyAssignments map[string]string `json:"key_assignments"`
+	}
+	_ = json.Unmarshal(data, &snake)
+	*h = ScreenHint(camel)
+	if h.KnownData == nil {
+		h.KnownData = snake.KnownData
+	}
+	if h.KnownKeys == nil {
+		h.KnownKeys = snake.KnownKeys
+	}
+	if h.BlockedKeys == nil {
+		h.BlockedKeys = snake.BlockedKeys
+	}
+	if h.KeyAssignments == nil {
+		h.KeyAssignments = snake.KeyAssignments
+	}
+	return nil
 }
 
 // Config holds the configuration for a chaos exploration run.

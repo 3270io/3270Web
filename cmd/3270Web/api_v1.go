@@ -642,6 +642,10 @@ func (app *App) APIRunTask(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "the session is not connected to a host"})
 		return
 	}
+	if reason := app.busyTerminalReason(s, driverTask); reason != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": reason})
+		return
+	}
 
 	var payload struct {
 		Name       string            `json:"name"`
