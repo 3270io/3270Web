@@ -401,13 +401,24 @@
       method: method,
       headers: {
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-        Accept: "text/html,application/xhtml+xml"
+        Accept: "text/html,application/xhtml+xml",
+        // The session the cookie points at can be switched by another window;
+        // tell the server which session this tab thinks it is driving so it can
+        // refuse a submit meant for a session this tab no longer owns.
+        "X-3270-Session": (document.body && document.body.dataset.sessionId) || ""
       },
       credentials: "same-origin",
       body: body.toString()
     })
       .then(function (response) {
         if (!response.ok) {
+          // The active session changed under this tab (another window switched
+          // it). Reload so the page rebinds to the current session instead of
+          // posting keystrokes to the wrong host.
+          if (response.status === 409) {
+            window.location.reload();
+            return;
+          }
           return failedRequest(response, "submit failed");
         }
         return fetch("/screen/content", {
@@ -1360,6 +1371,33 @@
     return true;
   }
 
+  // An unformatted screen renders as a single bare <textarea> with no field
+  // grid, so it is not an isScreenInput. Printable and editing keys type into
+  // it natively, but an operator still presses AID keys there.
+  function isUnformattedScreenInput(el) {
+    return !!(
+      el &&
+      el.tagName &&
+      el.tagName.toLowerCase() === "textarea" &&
+      el.classList &&
+      el.classList.contains("unformatted")
+    );
+  }
+
+  // The host-bound keys an operator presses on an unformatted screen. These
+  // must reach the host; everything else stays native to the textarea. Without
+  // this, focus being inside the textarea meant Enter, the PF keys and the PA
+  // keys were all swallowed and the screen could not be submitted.
+  function isUnformattedHostKey(event) {
+    if (resolveCustomBinding(event)) {
+      return true;
+    }
+    if (event.key === "Enter" || (event.keyCode || event.which) === 13) {
+      return true;
+    }
+    return !!mapFunctionKey(event) || !!mapPaKeys(event);
+  }
+
   function getOrderedScreenInputs(form) {
     if (!form) {
       return [];
@@ -2078,9 +2116,13 @@
     }
 
     // Never intercept keystrokes when focus is inside a non-terminal editable
-    // element (e.g. the Copilot chat textarea, settings inputs).
+    // element (e.g. the Copilot chat textarea, settings inputs). The one
+    // exception is the unformatted terminal's own textarea: its AID keys must
+    // still reach the host, while its printable and editing keys stay native.
     if (isEditableTarget(event.target) && !isScreenInput(event.target)) {
-      return;
+      if (!isUnformattedScreenInput(event.target) || !isUnformattedHostKey(event)) {
+        return;
+      }
     }
 
     // Nor inside the AI panel. Only its text box was exempt above, so Enter on

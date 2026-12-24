@@ -1284,6 +1284,19 @@ func (app *App) cleanupSession(s *session.Session) {
 	app.SessionManager.RemoveSession(s.ID)
 }
 
+// closeTerminalSessionsFor ends every live terminal session owned by an
+// account. Disabling or deleting an account ends its logins, but its open
+// terminal sessions (and their s3270 subprocesses) outlived that until the
+// idle reaper caught them; this ends them at once.
+func (app *App) closeTerminalSessionsFor(ownerID string) {
+	if strings.TrimSpace(ownerID) == "" {
+		return
+	}
+	for _, s := range app.SessionManager.ListSessionsFor(ownerID) {
+		app.cleanupSession(s)
+	}
+}
+
 // stopAllSessions cleans up every active session, killing each one's s3270
 // subprocess. Called on graceful shutdown — without it, a clean server exit
 // (SIGINT, /app/restart) left every connected session's s3270 child running,
@@ -2024,6 +2037,14 @@ func (app *App) SubmitAsyncHandler(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "session not found", "code": "host_session_missing"})
 		return
 	}
+	// The session is identified by the shared cookie, so a second browser window
+	// that switched the active session would make this window's keystrokes land
+	// on a different host. The page sends the session it believes it is driving;
+	// a mismatch means this tab is stale, so refuse rather than submit.
+	if claimed := strings.TrimSpace(c.GetHeader("X-3270-Session")); claimed != "" && claimed != s.ID {
+		c.JSON(http.StatusConflict, gin.H{"error": "this tab is no longer the active session", "code": "session_changed"})
+		return
+	}
 	if err := app.processSubmit(c, s); err != nil {
 		if errors.Is(err, errHostDisconnected) {
 			respondHostLostJSON(c)
@@ -2143,10 +2164,22 @@ func (app *App) ReconnectHandler(c *gin.Context) {
 	target := ""
 	previousID := ""
 	tabName, connectionName := "", ""
+	var profile *ConnectionProfile
 	if s := app.getSession(c); s != nil {
 		target = formatSessionTarget(s)
 		previousID = s.ID
-		withSessionLock(s, func() { tabName, connectionName = s.TabName, s.ConnectionName })
+		withSessionLock(s, func() {
+			tabName, connectionName = s.TabName, s.ConnectionName
+			// Rebuild the original connection, not a bare host:port, so TLS, the
+			// LU, the model and the code page survive a reconnect.
+			if s.TLS || s.LUName != "" || s.Model != "" || s.CodePage != "" {
+				profile = &ConnectionProfile{
+					Name: s.ConnectionName, Host: s.TargetHost, Port: s.TargetPort,
+					TLS: s.TLS, SkipVerify: s.SkipVerify,
+					LUName: s.LUName, Model: s.Model, CodePage: s.CodePage,
+				}
+			}
+		})
 		app.cleanupSession(s)
 	}
 	if target == "" {
@@ -2158,7 +2191,13 @@ func (app *App) ReconnectHandler(c *gin.Context) {
 		return
 	}
 
-	if err := app.connectToHost(c, target); err != nil {
+	var connErr error
+	if profile != nil {
+		connErr = app.connectWithProfile(c, *profile)
+	} else {
+		connErr = app.connectToHost(c, target)
+	}
+	if err := connErr; err != nil {
 		log.Printf("Reconnect failed for %q: %v", target, err)
 		setSessionCookie(c, sessionCookieName, "")
 		c.JSON(http.StatusServiceUnavailable, gin.H{
@@ -4729,6 +4768,12 @@ func (app *App) startHostSessionWithProfile(c *gin.Context, hostname string, pro
 		sess.TargetHost = profile.Host
 		sess.TargetPort = profile.Port
 		sess.ConnectionName = profile.Name
+		// Remembered so ReconnectHandler can rebuild the same connection.
+		sess.TLS = profile.TLS
+		sess.SkipVerify = profile.SkipVerify
+		sess.LUName = profile.LUName
+		sess.Model = profile.Model
+		sess.CodePage = profile.CodePage
 	}
 	app.applyDefaultPrefs(sess)
 

@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/jnnngs/3270Web/internal/host"
+	"github.com/jnnngs/3270Web/internal/reqsec"
 	"github.com/jnnngs/3270Web/internal/session"
 )
 
@@ -77,6 +78,18 @@ func (app *App) ScreenStreamHandler(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), screenStreamMaxDuration)
 	defer cancel()
 
+	// Captured so the loop can re-check the login as it runs. The handler
+	// authenticates once at open and then streams for up to 30 minutes; without
+	// this, disabling or deleting an account (which ends its login sessions)
+	// left any stream it already had open still pushing host screens.
+	var loginID, clientIP string
+	var bindIP bool
+	if app.separatesUsers() {
+		loginID = getCookieValue(c, authCookieName)
+		clientIP = reqsec.ClientIP(c.Request)
+		bindIP = app.bindSessionIP(c)
+	}
+
 	poll := time.NewTicker(screenStreamPollInterval)
 	defer poll.Stop()
 	heartbeat := time.NewTicker(screenStreamHeartbeatInterval)
@@ -121,6 +134,15 @@ func (app *App) ScreenStreamHandler(c *gin.Context) {
 			}
 			flusher.Flush()
 		case <-poll.C:
+			// End the stream if the login behind it has gone — expired, logged
+			// out, or the account disabled or deleted (all of which delete its
+			// login sessions). The browser's EventSource reconnect then hits the
+			// auth middleware and is sent to /login.
+			if loginID != "" {
+				if _, ok := app.authSessions.Get(loginID, clientIP, bindIP); !ok {
+					return
+				}
+			}
 			data, changed, lost := app.renderScreenStreamState(s, &lastHTML)
 			if lost {
 				// The host hung up while this stream was open. End it, asking
