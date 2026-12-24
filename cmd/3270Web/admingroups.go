@@ -127,8 +127,11 @@ func (app *App) AdminListGroupsHandler(c *gin.Context) {
 			Name:        p.Name,
 			Description: p.Description,
 			Target:      p.displayTarget(),
-			Everyone:    !p.hasAudience(),
-			SampleApp:   sampleAppPresetLabel(p),
+			// Offered to everyone only when it is actually offered and names
+			// no specific audience. A withheld preset (NotOffered, no audience)
+			// reaches nobody, so it must not read as "Everyone".
+			Everyone:  p.offered() && !p.hasAudience(),
+			SampleApp: sampleAppPresetLabel(p),
 		})
 	}
 
