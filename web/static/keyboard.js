@@ -481,6 +481,19 @@
         if (reportConnectionLoss(err)) {
           return;
         }
+        // An expired sign-in (401) or a forbidden action (403) must not fall
+        // back to a full-page submit: that navigates to the login page and
+        // discards whatever the operator typed on the screen. Hand it to the
+        // access-failure overlay, which leaves the screen and its input in place
+        // and offers a way to sign in again.
+        if (
+          (err.status === 401 || err.status === 403) &&
+          window.ThreeSeventyWeb &&
+          typeof window.ThreeSeventyWeb.handleAccessFailure === "function"
+        ) {
+          window.ThreeSeventyWeb.handleAccessFailure(err.status, { code: err.code });
+          return;
+        }
         // Fall back to full form submit if async update fails.
         form.submit();
       });

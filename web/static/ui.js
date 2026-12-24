@@ -1827,7 +1827,16 @@
                 body: JSON.stringify(payload),
             });
 
-            const data = await response.json();
+            // A non-JSON or empty body (a proxy 502, a dropped connection) must
+            // not throw here or dereference null below: the save may already
+            // have gone through on the server, so fall back to an empty object
+            // and let the status/error paths run normally.
+            let data = {};
+            try {
+                data = (await response.json()) || {};
+            } catch (_) {
+                data = {};
+            }
             if (!response.ok) {
                 const details = data.details || {};
                 fieldMap.forEach((entry, key) => {
