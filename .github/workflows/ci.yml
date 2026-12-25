@@ -102,6 +102,15 @@ jobs:
     name: Govulncheck
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Advisory, not a merge gate. govulncheck@latest tracks the live
+    # vulnerability database, so a newly disclosed standard-library advisory
+    # (reachable through net/http, which almost everything uses) turns the scan
+    # red until the Go toolchain pinned in go.mod is bumped to the patched
+    # release — something a feature branch cannot do on demand. The findings are
+    # still printed in this job's log. Promote this to a required check once the
+    # step fails only on dependency findings and lets standard-library ones
+    # through (e.g. by filtering the JSON output on module != "stdlib").
+    continue-on-error: true
     steps:
       - name: Checkout
         uses: actions/checkout@v7
