@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -349,6 +350,19 @@ func buildRouter(app *App) (*gin.Engine, error) {
 		}
 		r.LoadHTMLFS(http.FS(tmplFS), "*")
 	}
+
+	// Unknown paths get the styled error page (or a JSON body under /api)
+	// rather than Gin's plain-text "404 page not found".
+	r.NoRoute(func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "no such endpoint"})
+			return
+		}
+		c.HTML(http.StatusNotFound, "error.html", gin.H{
+			"Title":   "Page not found",
+			"Message": "That page does not exist. Use Return to terminal, or choose a connection to start again.",
+		})
+	})
 
 	// Revalidate rather than trust a heuristic. Without a Cache-Control header
 	// a browser is free to invent a freshness lifetime from Last-Modified and
@@ -692,7 +706,10 @@ func main() {
 	app.shutdown = requestShutdown
 
 	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt)
+	// SIGTERM is what `docker stop` and most process supervisors send; without
+	// it a container shutdown skipped session cleanup entirely (no chaos run
+	// saved, s3270 children left to the kernel).
+	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
 	go func() {
 		<-sigCh
 		requestShutdown()
@@ -733,6 +750,10 @@ func main() {
 		ReadHeaderTimeout: 30 * time.Second,
 	}
 
+	// Closed once session cleanup has finished, so main does not exit — and the
+	// process does not die — before stopAllSessions has saved in-flight chaos
+	// runs and torn down the s3270 children.
+	cleanupDone := make(chan struct{})
 	go func() {
 		<-shutdownCh
 		ctx, cancel := context.WithTimeout(context.Background(), httpShutdownGracePeriod)
@@ -741,6 +762,7 @@ func main() {
 			log.Printf("Shutdown failed: %v", err)
 		}
 		app.stopAllSessions()
+		close(cleanupDone)
 	}()
 
 	startServer := func(errCh chan<- error) {
@@ -762,6 +784,9 @@ func main() {
 		default:
 		}
 		runAppWindow("http://"+addr+"/", requestShutdown)
+		// The window closing requests shutdown; wait for cleanup to finish.
+		requestShutdown()
+		<-cleanupDone
 		return
 	}
 
@@ -774,6 +799,9 @@ func main() {
 		return
 	default:
 	}
+	// Serve returned because shutdown began; wait for session cleanup (chaos
+	// run save, s3270 teardown) before exiting.
+	<-cleanupDone
 }
 
 func waitForServer(addr string, timeout time.Duration) {
@@ -1226,6 +1254,10 @@ func (app *App) cleanupSession(s *session.Session) {
 	// with no exit condition at all: it polled a detached engine, and wrote
 	// the run file whenever it eventually finished — by which time the
 	// session, and in tests the directory it wrote into, had gone.
+	// Persist an in-progress exploration before the engine is torn down:
+	// stopping the status goroutine alone discarded the run, and the engine
+	// was left running against a host that is about to go away.
+	app.finishAndSaveChaosRun(s)
 	app.chaosEngines.stopSync(s.ID)
 	app.chaosEngines.delete(s.ID)
 	app.chaosEngines.deleteLoadedRun(s.ID)
@@ -1263,6 +1295,19 @@ func (app *App) cleanupSession(s *session.Session) {
 	// entry per session for the life of the process.
 	app.forgetLoadSession(s.ID)
 	app.SessionManager.RemoveSession(s.ID)
+}
+
+// closeTerminalSessionsFor ends every live terminal session owned by an
+// account. Disabling or deleting an account ends its logins, but its open
+// terminal sessions (and their s3270 subprocesses) outlived that until the
+// idle reaper caught them; this ends them at once.
+func (app *App) closeTerminalSessionsFor(ownerID string) {
+	if strings.TrimSpace(ownerID) == "" {
+		return
+	}
+	for _, s := range app.SessionManager.ListSessionsFor(ownerID) {
+		app.cleanupSession(s)
+	}
 }
 
 // stopAllSessions cleans up every active session, killing each one's s3270
@@ -1682,7 +1727,10 @@ func recordScreenHistory(s *session.Session, screen *host.Screen) {
 		cursor = fmt.Sprintf("%d,%d", row+1, col+1)
 	}
 	s.RecordScreen(session.ScreenHistoryEntry{
-		Text:   screen.Text(),
+		// Redacted like every other screen path: /screen/history serves this
+		// verbatim, so an unmasked hidden field here would hand back a password
+		// that screen.json masks.
+		Text:   redactHiddenFieldText(screen, s.SensitiveTokenizer()),
 		Rows:   rows,
 		Cols:   cols,
 		Cursor: cursor,
@@ -2002,6 +2050,14 @@ func (app *App) SubmitAsyncHandler(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "session not found", "code": "host_session_missing"})
 		return
 	}
+	// The session is identified by the shared cookie, so a second browser window
+	// that switched the active session would make this window's keystrokes land
+	// on a different host. The page sends the session it believes it is driving;
+	// a mismatch means this tab is stale, so refuse rather than submit.
+	if claimed := strings.TrimSpace(c.GetHeader("X-3270-Session")); claimed != "" && claimed != s.ID {
+		c.JSON(http.StatusConflict, gin.H{"error": "this tab is no longer the active session", "code": "session_changed"})
+		return
+	}
 	if err := app.processSubmit(c, s); err != nil {
 		if errors.Is(err, errHostDisconnected) {
 			respondHostLostJSON(c)
@@ -2121,10 +2177,22 @@ func (app *App) ReconnectHandler(c *gin.Context) {
 	target := ""
 	previousID := ""
 	tabName, connectionName := "", ""
+	var profile *ConnectionProfile
 	if s := app.getSession(c); s != nil {
 		target = formatSessionTarget(s)
 		previousID = s.ID
-		withSessionLock(s, func() { tabName, connectionName = s.TabName, s.ConnectionName })
+		withSessionLock(s, func() {
+			tabName, connectionName = s.TabName, s.ConnectionName
+			// Rebuild the original connection, not a bare host:port, so TLS, the
+			// LU, the model and the code page survive a reconnect.
+			if s.TLS || s.LUName != "" || s.Model != "" || s.CodePage != "" {
+				profile = &ConnectionProfile{
+					Name: s.ConnectionName, Host: s.TargetHost, Port: s.TargetPort,
+					TLS: s.TLS, SkipVerify: s.SkipVerify,
+					LUName: s.LUName, Model: s.Model, CodePage: s.CodePage,
+				}
+			}
+		})
 		app.cleanupSession(s)
 	}
 	if target == "" {
@@ -2136,7 +2204,13 @@ func (app *App) ReconnectHandler(c *gin.Context) {
 		return
 	}
 
-	if err := app.connectToHost(c, target); err != nil {
+	var connErr error
+	if profile != nil {
+		connErr = app.connectWithProfile(c, *profile)
+	} else {
+		connErr = app.connectToHost(c, target)
+	}
+	if err := connErr; err != nil {
 		log.Printf("Reconnect failed for %q: %v", target, err)
 		setSessionCookie(c, sessionCookieName, "")
 		c.JSON(http.StatusServiceUnavailable, gin.H{
@@ -2360,6 +2434,10 @@ func (app *App) PlayWorkflowHandler(c *gin.Context) {
 			releasePlayback(s)
 		}
 	}()
+	if reason := app.busyTerminalReason(s, driverPlayback); reason != "" {
+		c.HTML(http.StatusConflict, "error.html", gin.H{"Error": "Cannot replay a workflow: " + reason + "."})
+		return
+	}
 	workflow, err := workflowFromSessionOrUpload(s, c)
 	if err != nil {
 		c.HTML(http.StatusBadRequest, "error.html", gin.H{"Error": fmt.Sprintf("Load workflow failed: %v", err)})
@@ -2402,6 +2480,10 @@ func (app *App) DebugWorkflowHandler(c *gin.Context) {
 			releasePlayback(s)
 		}
 	}()
+	if reason := app.busyTerminalReason(s, driverPlayback); reason != "" {
+		c.HTML(http.StatusConflict, "error.html", gin.H{"Error": "Cannot replay a workflow: " + reason + "."})
+		return
+	}
 	workflow, err := workflowFromSessionOrUpload(s, c)
 	if err != nil {
 		c.HTML(http.StatusBadRequest, "error.html", gin.H{"Error": fmt.Sprintf("Load workflow failed: %v", err)})
@@ -3437,6 +3519,11 @@ var settingsSecretKeys = map[string]bool{
 	"S3270_KEY_PASSWORD": true,
 	// Proxy specifications routinely carry credentials in the userinfo part.
 	"S3270_PROXY": true,
+	// Both appear in the .env template, so the settings API must never hand
+	// them back: the API token is a bearer credential, and the OIDC client
+	// secret authenticates this server to the identity provider.
+	"API_TOKEN":          true,
+	"OIDC_CLIENT_SECRET": true,
 }
 
 // settingsExtraOptionsPrefix namespaces the per-field option lists the UI
@@ -4370,6 +4457,35 @@ func playbackActive(s *session.Session) bool {
 	return s.Playback != nil && s.Playback.Active
 }
 
+// Terminal-driver names for busyTerminalReason.
+const (
+	driverChaos    = "chaos"
+	driverTask     = "task"
+	driverPlayback = "playback"
+)
+
+// busyTerminalReason reports a human-readable reason when an automation other
+// than `self` is already driving the session's terminal. Chaos, tasks and
+// workflow playback each own the one terminal while they run, so a second
+// driver must be refused rather than interleaving keystrokes on the live host.
+func (app *App) busyTerminalReason(s *session.Session, self string) string {
+	if s == nil {
+		return ""
+	}
+	if self != driverChaos {
+		if eng, ok := app.chaosEngines.get(s.ID); ok && eng != nil && eng.Active() {
+			return "a chaos exploration is running on this terminal"
+		}
+	}
+	if self != driverTask && app.taskRuns().isRunning(s.ID) {
+		return "a task is running on this terminal"
+	}
+	if self != driverPlayback && playbackActive(s) {
+		return "a workflow is being replayed on this terminal"
+	}
+	return ""
+}
+
 func playbackPaused(s *session.Session) bool {
 	if s == nil {
 		return false
@@ -4665,6 +4781,12 @@ func (app *App) startHostSessionWithProfile(c *gin.Context, hostname string, pro
 		sess.TargetHost = profile.Host
 		sess.TargetPort = profile.Port
 		sess.ConnectionName = profile.Name
+		// Remembered so ReconnectHandler can rebuild the same connection.
+		sess.TLS = profile.TLS
+		sess.SkipVerify = profile.SkipVerify
+		sess.LUName = profile.LUName
+		sess.Model = profile.Model
+		sess.CodePage = profile.CodePage
 	}
 	app.applyDefaultPrefs(sess)
 

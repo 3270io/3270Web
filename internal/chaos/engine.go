@@ -354,18 +354,6 @@ func (e *Engine) MindMapSnapshot() *MindMap {
 	return e.mindMap.clone()
 }
 
-// ExportMindMap returns the engine's current mind map as a JSON byte slice.
-// Safe to call while the engine is running.
-func (e *Engine) ExportMindMap() ([]byte, error) {
-	e.mu.Lock()
-	mm := e.mindMap.clone()
-	e.mu.Unlock()
-	if mm == nil {
-		return []byte("{}"), nil
-	}
-	return json.MarshalIndent(mm, "", "  ")
-}
-
 // ImportMindMap merges the supplied mind map into the engine's current one.
 // Areas with the same hash are merged: learning counters and known values
 // accumulate, while descriptive fields and business annotations keep the
@@ -465,29 +453,6 @@ func (e *Engine) blacklistedKeysSnapshot() map[string]struct{} {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.blacklistedKeys
-}
-
-// SetScreenHint upserts (or removes) a single screen-scoped hint. Safe to call
-// while the engine is running.
-func (e *Engine) SetScreenHint(hash string, hint ScreenHint) {
-	if e == nil {
-		return
-	}
-	key := strings.TrimSpace(hash)
-	if key == "" {
-		return
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.screenHints == nil {
-		e.screenHints = make(map[string]ScreenHint)
-	}
-	clean := SanitizeScreenHint(hint, normalizeChaosKeyName)
-	if len(clean.KnownData) == 0 && len(clean.KnownKeys) == 0 && len(clean.BlockedKeys) == 0 && len(clean.KeyAssignments) == 0 {
-		delete(e.screenHints, key)
-		return
-	}
-	e.screenHints[key] = clean
 }
 
 // ScreenHints returns a defensive copy of the current screen hints.
@@ -805,10 +770,6 @@ func parameteriseMaskedFills(steps []session.WorkflowStep) ([]session.WorkflowSt
 		return steps, nil
 	}
 	return out, params
-}
-
-func marshalChaosWorkflowExport(hostName string, port int, steps []session.WorkflowStep, header *WorkflowHeader, discovery *WorkflowDiscoveryMetadata) ([]byte, error) {
-	return marshalChaosWorkflowExportWith(hostName, port, steps, nil, header, discovery)
 }
 
 func marshalChaosWorkflowExportWith(hostName string, port int, steps []session.WorkflowStep, parameters []session.WorkflowParameter, header *WorkflowHeader, discovery *WorkflowDiscoveryMetadata) ([]byte, error) {

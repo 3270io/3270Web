@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/jnnngs/3270Web/internal/host"
 	"github.com/jnnngs/3270Web/internal/session"
 	"github.com/jnnngs/3270Web/internal/task"
 )
@@ -69,6 +70,15 @@ func (s *taskRunStore) begin(sessionID string, run *taskRun) error {
 	}
 	s.runs[sessionID] = run
 	return nil
+}
+
+// isRunning reports whether a task is currently driving this session's
+// terminal.
+func (s *taskRunStore) isRunning(sessionID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	run := s.runs[sessionID]
+	return run != nil && !run.done
 }
 
 // snapshot returns a copy of the run's observable state, taken under the
@@ -551,6 +561,10 @@ func (app *App) TasksRunHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "connect to a host before running a task"})
 		return
 	}
+	if reason := app.busyTerminalReason(s, driverTask); reason != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": reason})
+		return
+	}
 
 	var payload struct {
 		Name       string            `json:"name"`
@@ -587,7 +601,10 @@ func (app *App) TasksRunHandler(c *gin.Context) {
 	}
 
 	sessionID := s.ID
-	runner := &task.Runner{Terminal: h}
+	tokens := s.SensitiveTokenizer()
+	runner := &task.Runner{Terminal: h, Redact: func(sc *host.Screen) string {
+		return redactHiddenFieldText(sc, tokens)
+	}}
 	go func() {
 		defer cancel()
 		result, err := runner.Run(ctx, t, payload.Parameters)

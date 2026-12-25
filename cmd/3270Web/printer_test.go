@@ -254,7 +254,7 @@ func TestSessionCleanupRemovesTheSpool(t *testing.T) {
 		t.Fatalf("printerSpoolDir: %v", err)
 	}
 	// Registered the way a start would, so cleanup has something to find.
-	if err := app.printers().begin(&printerSession{Session: sess.ID, dir: dir}); err != nil {
+	if err := app.printers().begin(&printerSession{Session: sess.ID}); err != nil {
 		t.Fatalf("begin: %v", err)
 	}
 
@@ -265,6 +265,35 @@ func TestSessionCleanupRemovesTheSpool(t *testing.T) {
 	}
 	if _, ok := app.printers().get(sess.ID); ok {
 		t.Error("the printer is still registered after the session ended")
+	}
+}
+
+// Stopping the printer keeps the jobs but forgets the printer, so the session
+// ending still has to find the directory: otherwise the host's output stays on
+// disk after the last way to reach or delete it has gone.
+func TestSessionCleanupRemovesTheSpoolOfAStoppedPrinter(t *testing.T) {
+	app, r, sess, _, token := snapshotTestApp(t)
+	spoolAJob(t, app, sess.ID, "REPORT")
+	if err := app.printers().begin(&printerSession{Session: sess.ID}); err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	dir, err := app.printerSpoolDir(sess.ID)
+	if err != nil {
+		t.Fatalf("printerSpoolDir: %v", err)
+	}
+
+	w := doToken(t, r, http.MethodDelete, "/api/v1/sessions/"+sess.ID+"/printer", token, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("stop: status = %d (body %s)", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("the spool went with the stop: %v", err)
+	}
+
+	app.cleanupSession(sess)
+
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("the spool directory outlived the session (%v)", err)
 	}
 }
 

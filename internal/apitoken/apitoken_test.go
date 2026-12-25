@@ -336,3 +336,55 @@ func TestEmptyStore(t *testing.T) {
 		t.Errorf("Verify on a fresh store = %v, want ErrNotFound", err)
 	}
 }
+
+// A token revoked by one process (the token CLI) while another (the server) is
+// verifying it must stay revoked. The server used to rewrite the whole token
+// file on every verify from a snapshot taken before the revoke, which brought a
+// revoked token back to life. Regression: the cross-process lock plus the
+// re-read before the last-used write now keep the revoke.
+func TestConcurrentVerifyDoesNotResurrectARevokedToken(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// lockFile is a no-op on Windows (see lock_windows.go), so the
+		// read-modify-write is not atomic across processes there; the re-read in
+		// Verify narrows the window but cannot close it, so the zero-resurrection
+		// guarantee this test asserts holds only where flock is available.
+		t.Skip("cross-process token lock is a no-op on Windows")
+	}
+	for trial := 0; trial < 20; trial++ {
+		path := filepath.Join(t.TempDir(), "tokens.json")
+		server := NewStore(path)
+		cli := NewStore(path)
+
+		rec, secret, err := server.Issue("aaaa1111", "ci", []string{ScopeRead}, nil)
+		if err != nil {
+			t.Fatalf("issue: %v", err)
+		}
+
+		stop := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_, _ = server.Verify(secret)
+				}
+			}
+		}()
+
+		time.Sleep(2 * time.Millisecond)
+		if err := cli.Revoke(rec.ID); err != nil {
+			t.Fatalf("revoke: %v", err)
+		}
+		time.Sleep(2 * time.Millisecond)
+		close(stop)
+		wg.Wait()
+
+		if _, err := server.Verify(secret); !errors.Is(err, ErrRevoked) {
+			t.Fatalf("trial %d: revoked token verified again: %v", trial, err)
+		}
+	}
+}

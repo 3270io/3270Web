@@ -113,7 +113,7 @@
     var nodes = document.querySelectorAll("[data-focus-toggle]");
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
-      el.setAttribute("aria-pressed", String(active));
+      el.setAttribute("aria-checked", String(active));
       var hint = active ? "Exit focus mode (Alt+Enter)" : "Focus mode — fill the screen (Alt+Enter)";
       el.setAttribute("aria-label", hint);
       el.setAttribute("title", hint);

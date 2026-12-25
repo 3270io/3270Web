@@ -296,3 +296,35 @@ func TestDumpStreamsBothGenerations(t *testing.T) {
 		t.Errorf("streamed %d lines, want all %d across both generations", lines, written)
 	}
 }
+
+// Attacker-controllable fields are capped so one oversized entry cannot roll the
+// whole audit file and evict earlier records.
+func TestLongFieldsAreTruncated(t *testing.T) {
+	r := newTestRecorder(t)
+	long := strings.Repeat("A", 5000)
+	r.Log(Entry{
+		Event:  EventLoginFailed,
+		Actor:  Actor{Username: long, UserID: long},
+		Target: long,
+		Detail: map[string]string{"path": long},
+	})
+
+	entries, err := r.Read(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("entries = %d, want 1", len(entries))
+	}
+	limit := maxAuditFieldLen + 32 // room for the truncation marker
+	e := entries[0]
+	if len(e.Target) > limit {
+		t.Errorf("Target not truncated: %d bytes", len(e.Target))
+	}
+	if len(e.Actor.Username) > limit {
+		t.Errorf("Username not truncated: %d bytes", len(e.Actor.Username))
+	}
+	if len(e.Detail["path"]) > limit {
+		t.Errorf("Detail value not truncated: %d bytes", len(e.Detail["path"]))
+	}
+}

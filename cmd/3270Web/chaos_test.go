@@ -1615,3 +1615,43 @@ func TestChaosReport_WithoutRun(t *testing.T) {
 		t.Errorf("report without run: Content-Type = %q, want text/markdown", ct)
 	}
 }
+
+// A chaos-hints request whose field has the wrong type must be rejected before
+// it touches the stored settings. A nil-after-type-error decode with the key
+// still present would be read as "replace the value", wiping the key blacklist
+// and disarming the running engine — the guard this endpoint protects.
+func TestChaosHintsSaveRejectsAMistypedField(t *testing.T) {
+	mockHost, err := host.NewMockHost("")
+	if err != nil {
+		t.Fatalf("mock host: %v", err)
+	}
+	mockHost.Connected = true
+	_, r, sessID := setupFullChaosTestApp(t, mockHost)
+
+	// Establish a real blacklist first.
+	seed, _ := json.Marshal(map[string]interface{}{"keyBlacklist": []string{"PF3", "PF12"}})
+	if w := chaosRequest(r, http.MethodPost, "/chaos/hints", seed, sessID); w.Code != http.StatusOK {
+		t.Fatalf("seed save: want 200, got %d body=%s", w.Code, w.Body.String())
+	}
+
+	for name, body := range map[string]string{
+		"camelCase list as string":  `{"keyBlacklist":"PF3"}`,
+		"snake_case list as string": `{"key_blacklist":"PF3"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := chaosRequest(r, http.MethodPost, "/chaos/hints", []byte(body), sessID)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("want 400, got %d body=%s", w.Code, w.Body.String())
+			}
+			// The stored blacklist must survive the rejected request.
+			g := chaosRequest(r, http.MethodGet, "/chaos/hints", nil, sessID)
+			var resp map[string]interface{}
+			if err := json.Unmarshal(g.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("load hints: %v", err)
+			}
+			if bl, _ := resp["keyBlacklist"].([]interface{}); len(bl) != 2 {
+				t.Fatalf("key blacklist was wiped by a rejected request: got %v", resp["keyBlacklist"])
+			}
+		})
+	}
+}

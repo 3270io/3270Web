@@ -104,10 +104,13 @@ func TestClientIP_IgnoresForwardedForByDefault(t *testing.T) {
 func TestClientIP_HonoursForwardedForWhenTrusted(t *testing.T) {
 	t.Setenv(TrustProxyHeadersEnv, "true")
 
+	// The right-most entry is the one the trusted proxy appended; entries to its
+	// left are client-supplied and must not be trusted, or a client could
+	// prepend a value and pick its own rate-limit bucket or bound address.
 	tests := map[string]string{
 		"10.9.9.9":                    "10.9.9.9",
-		"10.9.9.9, 172.16.0.1":        "10.9.9.9",
-		"  10.9.9.9  ,  172.16.0.1  ": "10.9.9.9",
+		"10.9.9.9, 172.16.0.1":        "172.16.0.1",
+		"  10.9.9.9  ,  172.16.0.1  ": "172.16.0.1",
 		"":                            "203.0.113.7",
 		"   ":                         "203.0.113.7",
 	}

@@ -241,17 +241,6 @@
   // maintain aria-pressed on their toggles, because those toggles used to be
   // toolbar buttons. In a menu the right property is aria-checked. Rather than
   // teach four modules about menus, mirror one onto the other.
-  function mirrorPressedState(item) {
-    var sync = function () {
-      item.setAttribute("aria-checked", item.getAttribute("aria-pressed") === "true" ? "true" : "false");
-    };
-    sync();
-    new MutationObserver(sync).observe(item, {
-      attributes: true,
-      attributeFilter: ["aria-pressed"]
-    });
-  }
-
   /* ------------------------------------------------------------------ */
   /* The theme picker in the View menu                                   */
   /* ------------------------------------------------------------------ */
@@ -349,11 +338,6 @@
         afterActivate();
       });
     });
-
-    var checkboxes = panel.querySelectorAll('[role="menuitemcheckbox"]');
-    for (var i = 0; i < checkboxes.length; i++) {
-      mirrorPressedState(checkboxes[i]);
-    }
 
     return menu;
   }

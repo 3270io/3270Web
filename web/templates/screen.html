@@ -111,7 +111,7 @@
          3270 field navigation, not browser focus movement, and leaving via
          the Alt+Shift+M escape hatch puts focus after the terminal, not before
          it. An unreachable skip link is a worse answer than none. -->
-    <div class="bg-overlay" role="button" tabindex="0" aria-pressed="true" aria-label="Toggle background animation">
+    <div class="bg-overlay" aria-hidden="true">
         <canvas id="bg-canvas" aria-hidden="true"></canvas>
     </div>
     <div class="page-wrap">
@@ -226,24 +226,24 @@
                     <div class="appmenu" role="none" data-app-menu>
                         <button type="button" class="appmenu-trigger" role="menuitem" aria-haspopup="true" aria-expanded="false" aria-controls="appmenu-view" data-app-menu-trigger>View</button>
                         <div class="appmenu-panel appmenu-panel-view" id="appmenu-view" role="menu" aria-label="View" data-app-menu-panel hidden>
-                            <!-- The toggles carry aria-pressed because that is
-                                 what focus-mode.js, hotspots.js and
-                                 terminal-controls.js already maintain;
-                                 menu-bar.js mirrors it onto aria-checked so the
-                                 menu reports itself correctly to a screen
-                                 reader without those modules having to know
-                                 they are now in a menu. -->
-                            <button type="button" class="appmenu-item focus-toggle-button" role="menuitemcheckbox" aria-checked="false" data-focus-toggle aria-pressed="false" aria-label="Focus mode — fill the screen (Alt+Enter)">
+                            <!-- menuitemcheckbox items report state through
+                                 aria-checked, which is the attribute ARIA
+                                 defines for this role; the modules that own each
+                                 toggle (focus-mode.js, hotspots.js,
+                                 keyboard.js, workspace-mode.js, background.js)
+                                 set aria-checked directly. aria-pressed is not
+                                 valid on this role, so it is not used here. -->
+                            <button type="button" class="appmenu-item focus-toggle-button" role="menuitemcheckbox" aria-checked="false" data-focus-toggle aria-label="Focus mode — fill the screen (Alt+Enter)">
                                 <svg class="appmenu-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm14 4v-4h2v6h-6v-2h4z"/></svg>
                                 <span class="appmenu-label">Focus mode<span class="appmenu-sub">Fill the screen</span></span>
                                 <kbd class="appmenu-key">Alt+Enter</kbd>
                             </button>
-                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="false" aria-pressed="false" data-background-toggle><span class="appmenu-label">Animated background<span class="appmenu-sub">Optional atmosphere; off by default while working</span></span></button>
-                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="true" data-hotspots-toggle aria-pressed="true" aria-label="Toggle hotspots">
+                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="false" data-background-toggle><span class="appmenu-label">Animated background<span class="appmenu-sub">Optional atmosphere; off by default while working</span></span></button>
+                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="true" data-hotspots-toggle aria-label="Toggle hotspots">
                                 <svg class="appmenu-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 2h2v4h-2V2zm7.07 2.93 1.41 1.41-2.83 2.83-1.41-1.41 2.83-2.83zM18 11h4v2h-4v-2zM6.34 4.34 9.17 7.17 7.76 8.58 4.93 5.75l1.41-1.41zM2 11h4v2H2v-2zm10 1a5 5 0 0 1 3.54 8.54l-1.42-1.42A3 3 0 1 0 9.88 15.7l-1.42 1.42A5 5 0 0 1 12 12z"/></svg>
                                 <span class="appmenu-label">Hotspots<span class="appmenu-sub">Clickable PF labels and URLs</span></span>
                             </button>
-                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="{{ if .UseKeypad }}true{{ else }}false{{ end }}" data-keypad-toggle aria-pressed="{{ if .UseKeypad }}true{{ else }}false{{ end }}" aria-label="{{ if .UseKeypad }}Hide virtual keyboard{{ else }}Show virtual keyboard{{ end }}">
+                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="{{ if .UseKeypad }}true{{ else }}false{{ end }}" data-keypad-toggle aria-label="{{ if .UseKeypad }}Hide virtual keyboard{{ else }}Show virtual keyboard{{ end }}">
                                 <svg class="appmenu-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 6h16a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2zm1 3v2h2V9H5zm3 0v2h2V9H8zm3 0v2h2V9h-2zm3 0v2h2V9h-2zm3 0v2h2V9h-2zM5 12v2h11v-2H5zm12 0v2h2v-2h-2z"/></svg>
                                 <span class="appmenu-label">Virtual keypad<span class="appmenu-sub">On-screen PF and AID keys</span></span>
                             </button>
@@ -491,7 +491,7 @@
                                  Automation menu; turning it on restores it. The
                                  sub-label shows the current state (On or Off).
                                  The choice persists per browser. -->
-                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="false" data-workspace-toggle aria-pressed="false">
+                            <button type="button" class="appmenu-item" role="menuitemcheckbox" aria-checked="false" data-workspace-toggle>
                                 <svg class="appmenu-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2 2 7l10 5 10-5-10-5zm0 7.6L4.8 6 12 4.2 19.2 6 12 9.6zM2 17l10 5 10-5-2.1-1.1L12 19.8 4.1 15.9 2 17zm0-5 10 5 10-5-2.1-1.1L12 14.8 4.1 10.9 2 12z"/></svg>
                                 <span class="appmenu-label">Automation tools<span class="appmenu-sub" data-workspace-label>Off</span></span>
                             </button>

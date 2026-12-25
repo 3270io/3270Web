@@ -588,8 +588,15 @@
       };
 
       // Renaming during an edit would otherwise leave the old entry behind:
-      // the store upserts by name, so the rename is a save plus a delete.
-      var oldName = editingName && editingName !== payload.name ? editingName : null;
+      // the store upserts by name, so the rename is a save plus a delete. The
+      // store matches names case-insensitively (and trimmed), so a case-only
+      // rename replaces the entry in place — deleting the "old" name would then
+      // delete the entry that was just saved. Compare the same way the store
+      // does and only delete a genuinely different name.
+      var presetNameKey = function (value) { return (value || '').trim().toLowerCase(); };
+      var oldName = editingName && presetNameKey(editingName) !== presetNameKey(payload.name)
+        ? editingName
+        : null;
 
       api('POST', '/api/admin/profiles', payload)
         .then(function () {

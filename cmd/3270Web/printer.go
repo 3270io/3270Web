@@ -124,7 +124,6 @@ type printerSession struct {
 	Error string `json:"error,omitempty"`
 
 	proc *printer.Session
-	dir  string
 }
 
 // printerStore holds at most one printer per terminal session.
@@ -195,22 +194,19 @@ func (app *App) printerSpoolDir(sessionID string) (string, error) {
 // bound on the host, and the directory holds output nobody can reach once the
 // session it belonged to is gone.
 func (app *App) stopPrinterFor(sessionID string) {
-	if app.printerStore == nil {
-		return
-	}
-	p, ok := app.printerStore.forget(sessionID)
-	if !ok {
-		return
-	}
-	if p.proc != nil {
+	if p, ok := app.printers().forget(sessionID); ok && p.proc != nil {
 		if err := p.proc.Stop(); err != nil {
 			log.Printf("printer: stopping the printer for session %s: %v", sessionID, err)
 		}
 	}
-	if p.dir != "" {
-		if err := (printer.Spool{Dir: p.dir}).Remove(); err != nil {
-			log.Printf("printer: removing the spool for session %s: %v", sessionID, err)
-		}
+	// Not conditional on a registered printer: stopping one by hand forgets it
+	// and keeps its jobs, so the spool can outlive the entry.
+	dir, err := app.printerSpoolDir(sessionID)
+	if err != nil {
+		return // no such directory could have been created
+	}
+	if err := (printer.Spool{Dir: dir}).Remove(); err != nil {
+		log.Printf("printer: removing the spool for session %s: %v", sessionID, err)
 	}
 }
 
@@ -393,7 +389,6 @@ func (app *App) startPrinterFor(s *session.Session, req printerRequest) (printer
 		StartedAt: time.Now(),
 		Running:   true,
 		proc:      printer.New(execPath, opts),
-		dir:       dir,
 	}
 	// Registered before the process is started, so two concurrent starts
 	// cannot both get past the check and leave one of them unreachable.
