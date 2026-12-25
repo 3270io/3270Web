@@ -225,14 +225,14 @@ func areaHasProgression(area *chaos.MindMapArea) bool {
 	return false
 }
 
-// buildBusinessAppOverview synthesizes the mind map into the business-overview
-// payload. Pure function of the mind map so it is straightforward to test.
-func buildBusinessAppOverview(mm *chaos.MindMap) gin.H {
-	// Stable screen ordering: most-visited first, then hash for determinism.
-	type areaEntry struct {
-		hash string
-		area *chaos.MindMapArea
-	}
+type areaEntry struct {
+	hash string
+	area *chaos.MindMapArea
+}
+
+// areasByVisits lists the mapped screens most-visited first, then by hash:
+// map iteration is random, and a report must not reorder between two reads.
+func areasByVisits(mm *chaos.MindMap) []areaEntry {
 	areas := make([]areaEntry, 0, len(mm.Areas))
 	for hash, area := range mm.Areas {
 		if area == nil {
@@ -246,6 +246,13 @@ func buildBusinessAppOverview(mm *chaos.MindMap) gin.H {
 		}
 		return areas[i].hash < areas[j].hash
 	})
+	return areas
+}
+
+// buildBusinessAppOverview synthesizes the mind map into the business-overview
+// payload. Pure function of the mind map so it is straightforward to test.
+func buildBusinessAppOverview(mm *chaos.MindMap) gin.H {
+	areas := areasByVisits(mm)
 
 	var (
 		annotated       int
