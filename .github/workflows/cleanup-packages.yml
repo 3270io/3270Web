@@ -28,23 +28,81 @@ jobs:
       matrix:
         package: [3270web]
     steps:
-      - name: Delete untagged versions of ${{ matrix.package }}
-        # v5 is the newest major, and it still runs on Node 20 — the only
-        # action in this repository that does. Every other one was moved to a
-        # Node 24 major; there is nothing to move this one to. When Node 20
-        # leaves the runners this step stops working and the untagged versions
-        # start accumulating again, silently, because a scheduled workflow has
-        # nobody watching it. Either a Node 24 major appears upstream before
-        # then, or this becomes a `gh api` call in a run step.
-        uses: actions/delete-package-versions@v5
-        with:
-          package-name: ${{ matrix.package }}
-          package-type: container
-          delete-only-untagged-versions: "true"
-          min-versions-to-keep: 10
-          # The default token, matching docker-publish.yml, which no longer
-          # uses a PAT. Both steps now depend on the package being linked to
-          # this repository; if this reports "Package not found" or a 403,
-          # that link is what is missing — package settings on GHCR → Manage
-          # Actions access → add this repository with the admin role.
-          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Delete orphaned untagged versions of ${{ matrix.package }}
+        # A multi-platform push leaves the top-level manifest list tagged
+        # (latest, sha-*) and its per-architecture child manifests UNTAGGED.
+        # A blanket "delete untagged versions" therefore deletes the children
+        # that back a currently-tagged image, and a pull of that tag then fails
+        # for one architecture. This step instead reads each tagged manifest
+        # list, collects the child digests it points at, and deletes only the
+        # untagged versions that no tagged list references — keeping the newest
+        # few as a rollback buffer. If any tagged manifest cannot be read it
+        # aborts without deleting, so a transient registry error can never take
+        # a live child with it.
+        #
+        # gh and jq are both preinstalled on ubuntu-latest. The token is the
+        # job's own GITHUB_TOKEN (packages: write), matching docker-publish.yml;
+        # "Package not found" or 403 means the package is not linked to this
+        # repository — GHCR package settings → Manage Actions access → add this
+        # repository with the admin role.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+          PACKAGE: ${{ matrix.package }}
+          KEEP: "10"
+        run: |
+          set -euo pipefail
+
+          # Packages live under /orgs for an organization and /users otherwise.
+          owner_type="orgs"
+          if ! gh api "orgs/${OWNER}/packages/container/${PACKAGE}/versions?per_page=1" >/dev/null 2>&1; then
+            owner_type="users"
+          fi
+          echo "Owner ${OWNER} treated as ${owner_type}."
+
+          versions="$(gh api --paginate \
+            "${owner_type}/${OWNER}/packages/container/${PACKAGE}/versions?per_page=100" \
+            -q '.[] | {id: .id, name: .name, created: .created_at, tags: (.metadata.container.tags // [])}' \
+            | jq -s '.')"
+
+          # Bearer token for the GHCR registry read API (base64 of the token).
+          reg_token="$(printf '%s' "${GH_TOKEN}" | base64 | tr -d '\n')"
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+
+          # Child digests referenced by any TAGGED manifest list — the ones that
+          # must survive. Abort the whole step if a tagged manifest cannot be
+          # read, rather than risk orphaning its children.
+          referenced="$(mktemp)"
+          echo "$versions" | jq -r '.[] | select((.tags | length) > 0) | .name' | while read -r digest; do
+            [ -n "$digest" ] || continue
+            body="$(curl -fsSL -H "Authorization: Bearer ${reg_token}" -H "Accept: ${accept}" \
+              "https://ghcr.io/v2/${OWNER}/${PACKAGE}/manifests/${digest}")" || {
+                echo "::error::could not read tagged manifest ${digest}; aborting without deleting"
+                exit 1
+              }
+            printf '%s\n' "$body" | jq -r '.manifests[]?.digest // empty' >> "$referenced"
+          done
+          sort -u "$referenced" -o "$referenced"
+          echo "Child digests referenced by tagged images: $(wc -l < "$referenced")"
+
+          ref_json="$(jq -R . "$referenced" | jq -s '.')"
+
+          # Untagged versions no tagged list references, oldest first.
+          mapfile -t candidates < <(echo "$versions" | jq -r --argjson ref "$ref_json" '
+            [ .[] | select((.tags | length) == 0) ]
+            | sort_by(.created)
+            | .[]
+            | select( ([.name] | inside($ref)) | not )
+            | "\(.id) \(.name)"')
+
+          total="${#candidates[@]}"
+          delete_count=$(( total > KEEP ? total - KEEP : 0 ))
+          echo "Orphaned untagged versions: ${total}; keeping newest ${KEEP}; deleting ${delete_count}."
+
+          for i in $(seq 0 $(( delete_count - 1 )) ); do
+            id="${candidates[$i]%% *}"
+            name="${candidates[$i]#* }"
+            [ -n "$id" ] || continue
+            echo "Deleting untagged ${name} (id ${id})"
+            gh api -X DELETE "${owner_type}/${OWNER}/packages/container/${PACKAGE}/versions/${id}"
+          done
