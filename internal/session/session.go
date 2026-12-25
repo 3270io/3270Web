@@ -27,12 +27,21 @@ type Session struct {
 	// existed look like. Unowned is deliberately not "owned by everyone":
 	// authz.Principal.Owns rejects it, so the fail-open reading is
 	// unavailable to callers.
-	OwnerID                  string
-	Host                     host.Host
-	LastAccess               time.Time
-	Prefs                    Preferences
-	TargetHost               string
-	TargetPort               int
+	OwnerID    string
+	Host       host.Host
+	LastAccess time.Time
+	Prefs      Preferences
+	TargetHost string
+	TargetPort int
+	// Connection parameters captured from the profile this session was opened
+	// with, so a reconnect can rebuild the same connection instead of falling
+	// back to a plain host:port — which silently dropped TLS, the LU, the model
+	// and the code page. Empty for a plain connect.
+	TLS                      bool
+	SkipVerify               bool
+	LUName                   string
+	Model                    string
+	CodePage                 string
 	Recording                *WorkflowRecording
 	Playback                 *WorkflowPlayback
 	Chaos                    *ChaosState
@@ -405,10 +414,16 @@ func NewManager() *Manager {
 }
 
 // GetSession retrieves a session by ID.
+//
+// The manager lock is released before the session lock is taken. Holding both
+// at once coupled the two: a handler that held a session lock across a slow
+// host call would block GetSession here while it held the manager lock, and a
+// concurrent Create/RemoveSession (which needs the manager write lock) then
+// stalled every other lookup — one slow terminal froze the whole instance.
 func (m *Manager) GetSession(id string) (*Session, bool) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 	s, ok := m.sessions[id]
+	m.mu.RUnlock()
 	if ok {
 		s.mu.Lock()
 		s.LastAccess = time.Now()

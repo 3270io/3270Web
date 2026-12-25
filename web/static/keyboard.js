@@ -401,13 +401,24 @@
       method: method,
       headers: {
         "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8",
-        Accept: "text/html,application/xhtml+xml"
+        Accept: "text/html,application/xhtml+xml",
+        // The session the cookie points at can be switched by another window;
+        // tell the server which session this tab thinks it is driving so it can
+        // refuse a submit meant for a session this tab no longer owns.
+        "X-3270-Session": (document.body && document.body.dataset.sessionId) || ""
       },
       credentials: "same-origin",
       body: body.toString()
     })
       .then(function (response) {
         if (!response.ok) {
+          // The active session changed under this tab (another window switched
+          // it). Reload so the page rebinds to the current session instead of
+          // posting keystrokes to the wrong host.
+          if (response.status === 409) {
+            window.location.reload();
+            return;
+          }
           return failedRequest(response, "submit failed");
         }
         return fetch("/screen/content", {
@@ -419,6 +430,14 @@
         });
       })
       .then(function (response) {
+        // A 409 above reloaded the page and returned nothing. Stop the chain
+        // here rather than reading .ok off a missing response, which would throw
+        // into the catch and fall back to a full-page form.submit() — and that
+        // POST goes to SubmitHandler, which does not check X-3270-Session, so
+        // the keystrokes this tab was refused could still reach the wrong host.
+        if (!response) {
+          return;
+        }
         if (!response.ok) {
           return failedRequest(response, "content refresh failed");
         }
@@ -468,6 +487,19 @@
         // on an error page, with whatever was typed gone. Hand it to the
         // reconnect handling and leave the screen as it is.
         if (reportConnectionLoss(err)) {
+          return;
+        }
+        // An expired sign-in (401) or a forbidden action (403) must not fall
+        // back to a full-page submit: that navigates to the login page and
+        // discards whatever the operator typed on the screen. Hand it to the
+        // access-failure overlay, which leaves the screen and its input in place
+        // and offers a way to sign in again.
+        if (
+          (err.status === 401 || err.status === 403) &&
+          window.ThreeSeventyWeb &&
+          typeof window.ThreeSeventyWeb.handleAccessFailure === "function"
+        ) {
+          window.ThreeSeventyWeb.handleAccessFailure(err.status, { code: err.code });
           return;
         }
         // Fall back to full form submit if async update fails.
@@ -1360,6 +1392,33 @@
     return true;
   }
 
+  // An unformatted screen renders as a single bare <textarea> with no field
+  // grid, so it is not an isScreenInput. Printable and editing keys type into
+  // it natively, but an operator still presses AID keys there.
+  function isUnformattedScreenInput(el) {
+    return !!(
+      el &&
+      el.tagName &&
+      el.tagName.toLowerCase() === "textarea" &&
+      el.classList &&
+      el.classList.contains("unformatted")
+    );
+  }
+
+  // The host-bound keys an operator presses on an unformatted screen. These
+  // must reach the host; everything else stays native to the textarea. Without
+  // this, focus being inside the textarea meant Enter, the PF keys and the PA
+  // keys were all swallowed and the screen could not be submitted.
+  function isUnformattedHostKey(event) {
+    if (resolveCustomBinding(event)) {
+      return true;
+    }
+    if (event.key === "Enter" || (event.keyCode || event.which) === 13) {
+      return true;
+    }
+    return !!mapFunctionKey(event) || !!mapPaKeys(event);
+  }
+
   function getOrderedScreenInputs(form) {
     if (!form) {
       return [];
@@ -2078,9 +2137,13 @@
     }
 
     // Never intercept keystrokes when focus is inside a non-terminal editable
-    // element (e.g. the Copilot chat textarea, settings inputs).
+    // element (e.g. the Copilot chat textarea, settings inputs). The one
+    // exception is the unformatted terminal's own textarea: its AID keys must
+    // still reach the host, while its printable and editing keys stay native.
     if (isEditableTarget(event.target) && !isScreenInput(event.target)) {
-      return;
+      if (!isUnformattedScreenInput(event.target) || !isUnformattedHostKey(event)) {
+        return;
+      }
     }
 
     // Nor inside the AI panel. Only its text box was exempt above, so Enter on
@@ -3445,7 +3508,7 @@
     toggle.setAttribute("aria-label", label);
     toggle.setAttribute("title", label);
     toggle.setAttribute("data-tippy-content", label);
-    toggle.setAttribute("aria-pressed", visible ? "true" : "false");
+    toggle.setAttribute("aria-checked", visible ? "true" : "false");
     toggle.classList.toggle("is-active", visible);
     if (toggle._tippy && typeof toggle._tippy.setContent === "function") {
       toggle._tippy.setContent(label);

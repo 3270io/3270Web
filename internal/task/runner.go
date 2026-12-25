@@ -82,6 +82,20 @@ type Runner struct {
 	SettleDelay time.Duration
 	// Now is injectable so tests do not depend on the clock.
 	Now func() time.Time
+	// Redact masks a screen's text before it is stored in a Failure. A failed
+	// sign-on leaves the password on the panel, and Failure.Screen reaches the
+	// result card, the REST/MCP API and the AI provider, so it must be masked
+	// the same way the live screen is. Nil leaves the text unmasked (tests).
+	Redact func(*host.Screen) string
+}
+
+// screenTextFor returns the screen's text, masked through Redact when one is
+// set.
+func (r *Runner) screenTextFor(screen *host.Screen) string {
+	if r.Redact != nil {
+		return r.Redact(screen)
+	}
+	return screenText(screen)
 }
 
 const defaultSettleDelay = 150 * time.Millisecond
@@ -143,7 +157,7 @@ func (r *Runner) Run(ctx context.Context, t Task, params map[string]string) (*Re
 
 		if failure := checkExpectations(screen, step.Expect); failure != nil {
 			failure.Step = stepNo
-			failure.Screen = screenText(screen)
+			failure.Screen = r.screenTextFor(screen)
 			result.Steps = append(result.Steps, stepResultFailed(stepNo, step, failure.Reason))
 			result.Failure = failure
 			return finish(), nil
@@ -154,7 +168,7 @@ func (r *Runner) Run(ctx context.Context, t Task, params map[string]string) (*Re
 			result.Failure = &Failure{
 				Step:   stepNo,
 				Reason: err.Error(),
-				Screen: screenText(screen),
+				Screen: r.screenTextFor(screen),
 			}
 			return finish(), nil
 		}
@@ -179,7 +193,7 @@ func (r *Runner) Run(ctx context.Context, t Task, params map[string]string) (*Re
 				result.Failure = &Failure{
 					Step:   stepNo,
 					Reason: fmt.Sprintf("The host did not accept %s: %v", canonical, err),
-					Screen: screenText(screen),
+					Screen: r.screenTextFor(screen),
 				}
 				return finish(), nil
 			}
@@ -206,7 +220,7 @@ func (r *Runner) Run(ctx context.Context, t Task, params map[string]string) (*Re
 		result.Failure = &Failure{
 			Step:   len(t.Steps),
 			Reason: fmt.Sprintf("The task ran but could not read %s from the final screen.", humanList(missing)),
-			Screen: screenText(final),
+			Screen: r.screenTextFor(final),
 		}
 		return finish(), nil
 	}

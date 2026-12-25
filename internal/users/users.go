@@ -582,16 +582,6 @@ func indexOfUsername(list []User, username string) int {
 	return -1
 }
 
-func countEnabledAdmins(list []User) int {
-	n := 0
-	for _, u := range list {
-		if u.Role == authz.RoleAdmin && !u.Disabled {
-			n++
-		}
-	}
-	return n
-}
-
 // wouldLoseLastAdmin reports whether applying change to the account at idx
 // takes the store from having an enabled administrator to having none —
 // counting the roles that groups grant, so an instance that runs its

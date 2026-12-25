@@ -676,6 +676,10 @@ func (app *App) ChaosStartHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "not connected to host"})
 		return
 	}
+	if reason := app.busyTerminalReason(s, driverChaos); reason != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": reason})
+		return
+	}
 
 	eng, err, started := app.chaosEngines.startIfAbsent(s.ID, func() (*chaos.Engine, error) {
 		var built *chaos.Engine
@@ -1453,6 +1457,47 @@ func (app *App) waitForChaosSync(timeout time.Duration) bool {
 	}
 }
 
+// finishAndSaveChaosRun stops an in-progress exploration for a session and
+// writes its run file, synchronously. cleanupSession calls it before tearing
+// the engine down: on its own, stopping the status goroutine discarded the run
+// (its stop path returns without saving) and left the engine running against a
+// host that was about to go away. completeEngineWith unregisters the engine
+// atomically, so if the goroutine finishes the run first this is a no-op.
+func (app *App) finishAndSaveChaosRun(s *session.Session) {
+	if s == nil || app.chaosEngines == nil {
+		return
+	}
+	eng, ok := app.chaosEngines.get(s.ID)
+	if !ok || eng == nil {
+		return
+	}
+	eng.Stop()
+	st := eng.Status()
+	targetHost := sessionChaosTargetHost(s)
+	runID := chaos.NewRunID()
+	_, encoded, encodeErr := app.chaosEngines.completeEngineWith(s.ID, runID, func(run *chaos.SavedRun) {
+		stampChaosRun(run, st, targetHost)
+	})
+	if encoded == nil {
+		return
+	}
+	runsDir := app.chaosRunsDirForSession(s.OwnerID)
+	if runsDir == "" {
+		return
+	}
+	if encodeErr != nil {
+		log.Printf("chaos: save run %s on cleanup failed: %v", runID, encodeErr)
+		return
+	}
+	if err := chaos.WriteRunFile(runsDir, runID, encoded); err != nil {
+		log.Printf("chaos: save run %s on cleanup failed: %v", runID, err)
+		return
+	}
+	if _, err := chaos.PruneRuns(runsDir, maxSavedChaosRuns); err != nil {
+		log.Printf("chaos: prune saved runs on cleanup failed: %v", err)
+	}
+}
+
 // syncChaosStatus runs in a background goroutine and copies engine status
 // snapshots into the session's ChaosState so that the session store always
 // reflects the latest values. It removes the engine from the store once the
@@ -2056,19 +2101,78 @@ func (app *App) ChaosHintsGetHandler(c *gin.Context) {
 	})
 }
 
+func hasJSONKey(m map[string]json.RawMessage, key string) bool {
+	_, ok := m[key]
+	return ok
+}
+
+// decodeChaosHintsRequest decodes the /chaos/hints body in both the camelCase
+// in-browser form and the snake_case MCP/HTTP tool form.
+//
+// A type error must not be swallowed: a field sent with the wrong type (e.g.
+// keyBlacklist as a string) would otherwise decode to nil while its key is
+// still present, and ChaosHintsSaveHandler would read "key present" as "replace
+// the stored value", wiping the key blacklist and disarming the running engine.
+func decodeChaosHintsRequest(raw []byte) (chaosHintsPayload, error) {
+	var out chaosHintsPayload
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, err
+	}
+	var snake struct {
+		KeyBlacklist    []string          `json:"key_blacklist"`
+		FirstScreenHint *chaos.ScreenHint `json:"first_screen_hint"`
+	}
+	if err := json.Unmarshal(raw, &snake); err != nil {
+		return out, err
+	}
+	if out.KeyBlacklist == nil {
+		out.KeyBlacklist = snake.KeyBlacklist
+	}
+	if out.FirstScreenHint == nil {
+		out.FirstScreenHint = snake.FirstScreenHint
+	}
+	return out, nil
+}
+
 // ChaosHintsSaveHandler handles POST /chaos/hints – persists chaos hint data.
 func (app *App) ChaosHintsSaveHandler(c *gin.Context) {
-	var req chaosHintsPayload
-	if err := c.ShouldBindJSON(&req); err != nil {
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &present); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
 		return
 	}
-	payload := chaosHintsPayload{
-		Hints:           sanitizeChaosHints(req.Hints),
-		KeyBlacklist:    sanitizeChaosKeyBlacklist(req.KeyBlacklist),
-		FirstScreenHint: sanitizeChaosScreenHintPtr(req.FirstScreenHint),
+	req, err := decodeChaosHintsRequest(raw)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid chaos hints payload: " + err.Error()})
+		return
 	}
-	if err := app.saveChaosHintsPayload(principalFrom(c).UserID, payload); err != nil {
+
+	// Overlay only the fields this request carried onto what is stored. The
+	// per-screen card and the MCP tool each send one field at a time, and
+	// replacing the whole record from a partial payload silently dropped the
+	// key blacklist — so exploration pressed keys it had been told never to
+	// press. An omitted field keeps its stored value.
+	owner := principalFrom(c).UserID
+	payload, err := app.loadChaosHintsPayload(owner)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if _, ok := present["hints"]; ok {
+		payload.Hints = sanitizeChaosHints(req.Hints)
+	}
+	if _, ok := present["keyBlacklist"]; ok || hasJSONKey(present, "key_blacklist") {
+		payload.KeyBlacklist = sanitizeChaosKeyBlacklist(req.KeyBlacklist)
+	}
+	if hasJSONKey(present, "firstScreenHint") || hasJSONKey(present, "first_screen_hint") {
+		payload.FirstScreenHint = sanitizeChaosScreenHintPtr(req.FirstScreenHint)
+	}
+	if err := app.saveChaosHintsPayload(owner, payload); err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
@@ -2129,8 +2233,18 @@ func (app *App) ChaosScreenHintsSaveHandler(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "session not found"})
 		return
 	}
+	raw, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &present); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
+		return
+	}
 	var req chaosScreenHintUpsertRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := json.Unmarshal(raw, &req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid request body"})
 		return
 	}
@@ -2139,12 +2253,23 @@ func (app *App) ChaosScreenHintsSaveHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "screen_hash is required"})
 		return
 	}
-	updated := app.chaosEngines.upsertScreenHint(s.ID, screenHash, chaos.ScreenHint{
-		KnownData:      req.KnownData,
-		KnownKeys:      req.KnownKeys,
-		BlockedKeys:    req.BlockedKeys,
-		KeyAssignments: req.KeyAssignments,
-	})
+	// Merge onto the stored hint for this screen. Editing only one field (the
+	// per-screen card sends just knownData) must not wipe that screen's
+	// blockedKeys — the keys exploration was told never to press.
+	merged := app.chaosEngines.getScreenHints(s.ID)[screenHash]
+	if hasJSONKey(present, "known_data") || hasJSONKey(present, "knownData") {
+		merged.KnownData = req.KnownData
+	}
+	if hasJSONKey(present, "known_keys") || hasJSONKey(present, "knownKeys") {
+		merged.KnownKeys = req.KnownKeys
+	}
+	if hasJSONKey(present, "blocked_keys") || hasJSONKey(present, "blockedKeys") {
+		merged.BlockedKeys = req.BlockedKeys
+	}
+	if hasJSONKey(present, "key_assignments") || hasJSONKey(present, "keyAssignments") {
+		merged.KeyAssignments = req.KeyAssignments
+	}
+	updated := app.chaosEngines.upsertScreenHint(s.ID, screenHash, merged)
 	if eng, ok := app.chaosEngines.get(s.ID); ok && eng != nil {
 		eng.SetScreenHints(updated)
 	}
@@ -2628,24 +2753,6 @@ func marshalChaosMindMap(mindMap *chaos.MindMap) json.RawMessage {
 		return nil
 	}
 	return json.RawMessage(data)
-}
-
-func chaosMindMapToJSON(mindMap *chaos.MindMap) interface{} {
-	if mindMap == nil {
-		return nil
-	}
-	return rawJSONToInterface(marshalChaosMindMap(mindMap))
-}
-
-func rawJSONToInterface(raw json.RawMessage) interface{} {
-	if len(raw) == 0 {
-		return nil
-	}
-	var decoded interface{}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil
-	}
-	return decoded
 }
 
 func chaosAttemptToJSON(attempt chaos.Attempt) gin.H {

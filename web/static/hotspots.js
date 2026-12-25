@@ -211,7 +211,7 @@
     document.body.setAttribute("data-hotspots", enabled ? "on" : "off");
     var toggle = document.querySelector("[data-hotspots-toggle]");
     if (toggle) {
-      toggle.setAttribute("aria-pressed", String(enabled));
+      toggle.setAttribute("aria-checked", String(enabled));
       var hint = enabled
         ? "Hotspots on — PF labels and URLs on screen are clickable"
         : "Hotspots off";
@@ -237,7 +237,7 @@
 
     var toggle = document.querySelector("[data-hotspots-toggle]");
     if (toggle) {
-      toggle.setAttribute("aria-pressed", String(enabled));
+      toggle.setAttribute("aria-checked", String(enabled));
       toggle.addEventListener("click", function () {
         setEnabled(!enabled);
       });

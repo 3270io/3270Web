@@ -265,6 +265,7 @@ func (app *App) AdminUpdateUserHandler(c *gin.Context) {
 			// A disabled account must lose its live sessions, or "disabled"
 			// only takes effect the next time they sign in.
 			app.authSessions.DeleteAllFor(target.ID)
+			app.closeTerminalSessionsFor(target.ID)
 		}
 		log.Printf("auth: %s set %q disabled=%v", adminActor(c), target.Username, *req.Disabled)
 		app.auditRequest(c, audit.EventAccountUpdated, audit.Success, target.Username,
@@ -359,6 +360,7 @@ func (app *App) AdminDeleteUserHandler(c *gin.Context) {
 		return
 	}
 	app.authSessions.DeleteAllFor(target.ID)
+	app.closeTerminalSessionsFor(target.ID)
 	// Its tokens already stop working — authenticateAPIToken looks the owner
 	// up on every call — but marking them revoked keeps the token list honest
 	// rather than showing dead credentials as active.

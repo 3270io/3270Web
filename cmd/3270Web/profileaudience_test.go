@@ -262,3 +262,25 @@ func TestAPrivateSaveKeepsNoAudience(t *testing.T) {
 		}
 	}
 }
+
+// A preset that names nobody but is withheld (NotOffered) reaches nobody, so the
+// admin groups view must not label it "Everyone" — the mix the AdminListGroups
+// handler computes. Regression for a view that keyed "Everyone" off the absence
+// of an audience alone.
+func TestAWithheldPresetIsNotLabelledEveryone(t *testing.T) {
+	cases := []struct {
+		name     string
+		p        ConnectionProfile
+		everyone bool
+	}{
+		{"offered, no audience", ConnectionProfile{Name: "open"}, true},
+		{"withheld, no audience", ConnectionProfile{Name: "withheld", NotOffered: true}, false},
+		{"has audience", ConnectionProfile{Name: "targeted", Groups: []string{"ops"}}, false},
+		{"withheld but has audience", ConnectionProfile{Name: "both", NotOffered: true, Groups: []string{"ops"}}, false},
+	}
+	for _, c := range cases {
+		if got := c.p.offered() && !c.p.hasAudience(); got != c.everyone {
+			t.Errorf("%s: Everyone=%v, want %v", c.name, got, c.everyone)
+		}
+	}
+}

@@ -25,7 +25,6 @@
   var BLOCK_AREA_DIVISOR = 220000;
   var CHAR_AREA_DIVISOR = 12000;
   var MAX_DELTA_SECONDS = 0.05;
-  var TOGGLE_KEYS = [" ", "Enter"];
   var MIN_CHAR_SIZE = 12;
   var CHAR_SIZE_RANGE = 18;
   var CHAR_MIN_LIFE = 0.6;
@@ -136,10 +135,7 @@
 
   function syncBackgroundControl() {
     var button = document.querySelector("[data-background-toggle]");
-    if (button) { button.setAttribute("aria-checked", String(state.running)); button.setAttribute("aria-pressed", String(state.running)); }
-    if (overlay && document.body.hasAttribute("data-session-id")) {
-      overlay.setAttribute("aria-hidden", "true"); overlay.removeAttribute("role"); overlay.removeAttribute("tabindex");
-    }
+    if (button) { button.setAttribute("aria-checked", String(state.running)); }
   }
 
   function toggleBackgroundAnimation() {
@@ -147,9 +143,6 @@
     document.body.classList.toggle("bg-paused", !state.running);
     syncBackgroundControl();
     try { localStorage.setItem(storageKey, state.running ? "on" : "off"); } catch (_) {}
-    if (overlay) {
-      overlay.setAttribute("aria-pressed", state.running ? "true" : "false");
-    }
   }
 
   function desiredCount(area) {
@@ -465,9 +458,6 @@
     }
     document.body.classList.toggle("bg-paused", !state.running);
     syncBackgroundControl();
-    if (overlay) {
-      overlay.setAttribute("aria-pressed", state.running ? "true" : "false");
-    }
     requestAnimationFrame(renderFrame);
   }
 
@@ -478,14 +468,11 @@
   window.ThreeSeventyWeb.updateBackgroundTheme = applyThemeConfig;
 
   if (overlay) {
+    // The overlay is decorative (aria-hidden, not focusable); a mouse click on
+    // the backdrop still toggles the animation. The keyboard path is the
+    // Animated-background item in the View menu.
     overlay.addEventListener("click", function (event) {
       if (event.target === overlay || event.target === canvas) {
-        toggleBackgroundAnimation();
-      }
-    });
-    overlay.addEventListener("keydown", function (event) {
-      if (TOGGLE_KEYS.includes(event.key)) {
-        event.preventDefault();
         toggleBackgroundAnimation();
       }
     });

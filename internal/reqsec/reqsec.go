@@ -120,9 +120,15 @@ func ClientIP(r *http.Request) string {
 	}
 	if TrustProxyHeaders() {
 		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			// Left-most entry is the original client; proxies append.
-			if idx := strings.IndexByte(forwarded, ','); idx >= 0 {
-				forwarded = forwarded[:idx]
+			// Right-most entry is the one the trusted proxy appended; everything
+			// to its left is client-supplied and forgeable. Trusting the
+			// left-most let a client prepend a value and so choose its own
+			// rate-limit bucket or impersonate a bound address — the whole point
+			// of only trusting the header behind a known proxy.
+			// shortcut: assumes a single trusted proxy hop; a configurable hop
+			// count would be needed behind a chain of proxies.
+			if idx := strings.LastIndexByte(forwarded, ','); idx >= 0 {
+				forwarded = forwarded[idx+1:]
 			}
 			if ip := strings.TrimSpace(forwarded); ip != "" {
 				return ip

@@ -642,6 +642,10 @@ func (app *App) APIRunTask(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "the session is not connected to a host"})
 		return
 	}
+	if reason := app.busyTerminalReason(s, driverTask); reason != "" {
+		c.JSON(http.StatusConflict, gin.H{"error": reason})
+		return
+	}
 
 	var payload struct {
 		Name       string            `json:"name"`
@@ -671,7 +675,10 @@ func (app *App) APIRunTask(c *gin.Context) {
 	}
 	defer app.taskRuns().update(s.ID, func(r *taskRun) { r.done = true })
 
-	runner := &task.Runner{Terminal: h}
+	tokens := s.SensitiveTokenizer()
+	runner := &task.Runner{Terminal: h, Redact: func(sc *host.Screen) string {
+		return redactHiddenFieldText(sc, tokens)
+	}}
 	result, err := runner.Run(ctx, t, payload.Parameters)
 	if err != nil {
 		// A parameter the task rejects is the caller's error, not a failure of

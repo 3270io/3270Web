@@ -26,6 +26,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Event names what happened. They are constants rather than free text so that
@@ -189,6 +190,22 @@ func (r *Recorder) Log(entry Entry) {
 		entry.Outcome = Success
 	}
 
+	// Cap the attacker-controllable fields. A request path, a hostname or a
+	// rejected username can be chosen by whoever makes the request, and the log
+	// keeps only a bounded amount on disk. Without a cap, a few requests with a
+	// megabyte-long path roll the file over and evict earlier entries — a cheap
+	// way to erase evidence of a prior action.
+	entry.Target = clampAuditField(entry.Target)
+	entry.Actor.Username = clampAuditField(entry.Actor.Username)
+	entry.Actor.UserID = clampAuditField(entry.Actor.UserID)
+	if len(entry.Detail) > 0 {
+		clamped := make(map[string]string, len(entry.Detail))
+		for k, v := range entry.Detail {
+			clamped[clampAuditField(k)] = clampAuditField(v)
+		}
+		entry.Detail = clamped
+	}
+
 	line, err := json.Marshal(entry)
 	if err != nil {
 		log.Printf("audit: could not encode %s: %v", entry.Event, err)
@@ -201,6 +218,24 @@ func (r *Recorder) Log(entry Entry) {
 	if err := r.append(line); err != nil {
 		log.Printf("audit: could not record %s: %v", entry.Event, err)
 	}
+}
+
+// maxAuditFieldLen caps each attacker-controllable field in an entry. Long
+// enough for any legitimate hostname, path or name; short enough that no single
+// entry can roll the log.
+const maxAuditFieldLen = 256
+
+// clampAuditField trims a field to maxAuditFieldLen on a rune boundary, marking
+// that it was cut.
+func clampAuditField(s string) string {
+	if len(s) <= maxAuditFieldLen {
+		return s
+	}
+	end := maxAuditFieldLen
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end] + "…(truncated)"
 }
 
 func (r *Recorder) append(line []byte) error {
