@@ -199,24 +199,8 @@ func buildChaosInsights(mm *chaos.MindMap, candidates []string) gin.H {
 // buildChaosInsightsWith is buildChaosInsights with the per-screen hints, so
 // that a key blocked on one screen is not reported as untried there.
 func buildChaosInsightsWith(mm *chaos.MindMap, candidates []string, screenHints map[string]chaos.ScreenHint) gin.H {
-	type areaEntry struct {
-		hash string
-		area *chaos.MindMapArea
-	}
-	areas := make([]areaEntry, 0, len(mm.Areas))
-	for hash, area := range mm.Areas {
-		if area == nil {
-			continue
-		}
-		areas = append(areas, areaEntry{hash: hash, area: area})
-	}
 	// Most-visited first so the busiest screens lead both lists.
-	sort.Slice(areas, func(i, j int) bool {
-		if areas[i].area.Visits != areas[j].area.Visits {
-			return areas[i].area.Visits > areas[j].area.Visits
-		}
-		return areas[i].hash < areas[j].hash
-	})
+	areas := areasByVisits(mm)
 
 	type experiment struct {
 		text     string
