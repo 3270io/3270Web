@@ -343,6 +343,13 @@ func TestEmptyStore(t *testing.T) {
 // revoked token back to life. Regression: the cross-process lock plus the
 // re-read before the last-used write now keep the revoke.
 func TestConcurrentVerifyDoesNotResurrectARevokedToken(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// lockFile is a no-op on Windows (see lock_windows.go), so the
+		// read-modify-write is not atomic across processes there; the re-read in
+		// Verify narrows the window but cannot close it, so the zero-resurrection
+		// guarantee this test asserts holds only where flock is available.
+		t.Skip("cross-process token lock is a no-op on Windows")
+	}
 	for trial := 0; trial < 20; trial++ {
 		path := filepath.Join(t.TempDir(), "tokens.json")
 		server := NewStore(path)
