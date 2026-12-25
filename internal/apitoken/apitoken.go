@@ -118,6 +118,19 @@ type fileFormat struct {
 	Tokens []Token `json:"tokens"`
 }
 
+// fileLock takes the cross-process lock guarding the token file so a
+// read-modify-write here cannot interleave with one in another process (the
+// token CLI). Best-effort: if the lock cannot be taken it returns a no-op and
+// the caller proceeds under the in-process mutex alone. Always acquired after
+// s.mu, never before, so the two lock orders cannot deadlock.
+func (s *Store) fileLock() func() {
+	unlock, err := lockFile(s.path + ".lock")
+	if err != nil {
+		return func() {}
+	}
+	return unlock
+}
+
 func (s *Store) load() ([]Token, error) {
 	data, err := os.ReadFile(s.path)
 	if err != nil {
@@ -216,6 +229,7 @@ func (s *Store) Issue(userID, name string, scopes []string, expiresAt *time.Time
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.fileLock()()
 	list, err := s.load()
 	if err != nil {
 		return Token{}, "", err
@@ -239,6 +253,7 @@ func (s *Store) Verify(presented string) (Token, error) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.fileLock()()
 	list, err := s.load()
 	if err != nil {
 		return Token{}, err
@@ -266,17 +281,35 @@ func (s *Store) Verify(presented string) (Token, error) {
 	// Recording use is best-effort: a token that works must not stop working
 	// because the disk is full, and "when was this last used" is an aid to
 	// tidying up rather than part of the decision.
-	stamp := now
-	list[idx].LastUsedAt = &stamp
-	_ = s.save(list)
-
-	return list[idx].Redacted(), nil
+	//
+	// It must also never resurrect a token another process has just changed.
+	// Writing the whole list back from the snapshot loaded above did exactly
+	// that: a token the token CLI revoked between that load and this save came
+	// back to life (every authenticated request rewrote the file). Re-read the
+	// store and overlay only this token's LastUsedAt, so a concurrent revoke or
+	// deletion present in the fresh copy survives.
+	//
+	// shortcut: a revoke that lands between this re-read and the rename is still
+	// lost; an OS file lock around load+save would close that remaining window.
+	result := list[idx].Redacted()
+	if fresh, lerr := s.load(); lerr == nil {
+		for i := range fresh {
+			if fresh[i].ID == id {
+				stamp := now
+				fresh[i].LastUsedAt = &stamp
+				_ = s.save(fresh)
+				break
+			}
+		}
+	}
+	return result, nil
 }
 
 // List returns every token, hashes stripped.
 func (s *Store) List() ([]Token, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.fileLock()()
 	list, err := s.load()
 	if err != nil {
 		return nil, err
@@ -293,6 +326,7 @@ func (s *Store) List() ([]Token, error) {
 func (s *Store) Revoke(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.fileLock()()
 	list, err := s.load()
 	if err != nil {
 		return err
@@ -320,6 +354,7 @@ func (s *Store) RevokeAllFor(userID string) (int, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	defer s.fileLock()()
 	list, err := s.load()
 	if err != nil {
 		return 0, err
