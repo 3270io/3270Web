@@ -351,6 +351,19 @@ func buildRouter(app *App) (*gin.Engine, error) {
 		r.LoadHTMLFS(http.FS(tmplFS), "*")
 	}
 
+	// Unknown paths get the styled error page (or a JSON body under /api)
+	// rather than Gin's plain-text "404 page not found".
+	r.NoRoute(func(c *gin.Context) {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+			c.JSON(http.StatusNotFound, gin.H{"error": "no such endpoint"})
+			return
+		}
+		c.HTML(http.StatusNotFound, "error.html", gin.H{
+			"Title":   "Page not found",
+			"Message": "That page does not exist. Use Return to terminal, or choose a connection to start again.",
+		})
+	})
+
 	// Revalidate rather than trust a heuristic. Without a Cache-Control header
 	// a browser is free to invent a freshness lifetime from Last-Modified and
 	// serve a script from an earlier version of the instance for hours. Some

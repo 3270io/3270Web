@@ -66,7 +66,7 @@
 
     var toggle = document.querySelector("[data-workspace-toggle]");
     if (toggle) {
-      toggle.setAttribute("aria-pressed", String(automationVisible));
+      toggle.setAttribute("aria-checked", String(automationVisible));
       // The sub-label shows the current state, so it reads as a switch:
       // "Automation tools — On".
       var label = automationVisible ? "On" : "Off";

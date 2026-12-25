@@ -3500,7 +3500,7 @@
     toggle.setAttribute("aria-label", label);
     toggle.setAttribute("title", label);
     toggle.setAttribute("data-tippy-content", label);
-    toggle.setAttribute("aria-pressed", visible ? "true" : "false");
+    toggle.setAttribute("aria-checked", visible ? "true" : "false");
     toggle.classList.toggle("is-active", visible);
     if (toggle._tippy && typeof toggle._tippy.setContent === "function") {
       toggle._tippy.setContent(label);
