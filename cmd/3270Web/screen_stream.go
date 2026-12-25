@@ -104,7 +104,7 @@ func (app *App) ScreenStreamHandler(c *gin.Context) {
 	probing := false
 	lastTabs := ""
 
-	lastHTML := ""
+	var last screenStreamFrame
 	for {
 		select {
 		case <-ctx.Done():
@@ -143,7 +143,7 @@ func (app *App) ScreenStreamHandler(c *gin.Context) {
 					return
 				}
 			}
-			data, changed, lost := app.renderScreenStreamState(s, &lastHTML)
+			data, changed, lost := app.renderScreenStreamState(s, &last)
 			if lost {
 				// The host hung up while this stream was open. End it, asking
 				// the browser to come back quickly: the request it makes is
@@ -165,19 +165,27 @@ func (app *App) ScreenStreamHandler(c *gin.Context) {
 	}
 }
 
+// screenStreamFrame is what a stream last pushed, for telling whether there is
+// anything new to push.
+type screenStreamFrame struct {
+	screen *host.Screen
+	html   string
+	oia    string
+}
+
 // renderScreenStreamUpdate renders the current screen and reports whether
 // it changed since the last push. It yields (returns unchanged) whenever a
 // chaos run or workflow playback is active for this session, since those
 // already drive their own polling loop at a tighter cadence — pushing here
 // too would just make the same DOM patch race two sources.
-func (app *App) renderScreenStreamUpdate(s *session.Session, lastHTML *string) ([]byte, bool) {
-	data, changed, _ := app.renderScreenStreamState(s, lastHTML)
+func (app *App) renderScreenStreamUpdate(s *session.Session, last *screenStreamFrame) ([]byte, bool) {
+	data, changed, _ := app.renderScreenStreamState(s, last)
 	return data, changed
 }
 
 // renderScreenStreamState is renderScreenStreamUpdate that also says whether
 // the host has hung up, which the handler answers by ending the stream.
-func (app *App) renderScreenStreamState(s *session.Session, lastHTML *string) (data []byte, changed bool, lost bool) {
+func (app *App) renderScreenStreamState(s *session.Session, last *screenStreamFrame) (data []byte, changed bool, lost bool) {
 	var playbackActive bool
 	withSessionLock(s, func() {
 		playbackActive = s.Playback != nil && s.Playback.Active
@@ -206,17 +214,24 @@ func (app *App) renderScreenStreamState(s *session.Session, lastHTML *string) (d
 		screen = limitScreenForDisplay(screen, rows, cols)
 	}
 	recordScreenHistory(s, screen)
-	rendered := app.Renderer.Render(screen, "/submit", s.ID)
 	oia := screenOIA(screen)
-	// Dedup on the OIA as well as the HTML: a host that locks the keyboard or
-	// drops the connection without repainting the screen produces byte-identical
-	// HTML, and suppressing that update would leave the operator looking at a
-	// stale "ready" indicator during exactly the wait it exists to report.
-	fingerprint := rendered + "\x00" + fmt.Sprint(oia["oiaIndicator"], oia["oiaOnline"])
-	if fingerprint == *lastHTML {
+	// Dedup on the OIA as well as the screen: a host that locks the keyboard or
+	// drops the connection without repainting produces byte-identical HTML, and
+	// suppressing that update would leave the operator looking at a stale
+	// "ready" indicator during exactly the wait it exists to report.
+	oiaState := fmt.Sprint(oia["oiaIndicator"], oia["oiaOnline"])
+	// Every open tab polls here, and almost every poll finds the screen it
+	// found last time. Comparing the screens settles that without drawing the
+	// HTML again only to throw it away.
+	if last.screen != nil && oiaState == last.oia && screen.SameContent(last.screen) {
 		return nil, false, false
 	}
-	*lastHTML = fingerprint
+	rendered := app.Renderer.Render(screen, "/submit", s.ID)
+	unchanged := rendered == last.html && oiaState == last.oia
+	*last = screenStreamFrame{screen: screen, html: rendered, oia: oiaState}
+	if unchanged {
+		return nil, false, false
+	}
 
 	keyboardLabel, modelLabel, dimensionLabel, cursorLabel := screenStatusLabels(screen)
 	payload := mergeOIA(gin.H{
