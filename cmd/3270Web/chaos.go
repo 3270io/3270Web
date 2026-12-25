@@ -2108,21 +2108,30 @@ func hasJSONKey(m map[string]json.RawMessage, key string) bool {
 
 // decodeChaosHintsRequest decodes the /chaos/hints body in both the camelCase
 // in-browser form and the snake_case MCP/HTTP tool form.
-func decodeChaosHintsRequest(raw []byte) chaosHintsPayload {
+//
+// A type error must not be swallowed: a field sent with the wrong type (e.g.
+// keyBlacklist as a string) would otherwise decode to nil while its key is
+// still present, and ChaosHintsSaveHandler would read "key present" as "replace
+// the stored value", wiping the key blacklist and disarming the running engine.
+func decodeChaosHintsRequest(raw []byte) (chaosHintsPayload, error) {
 	var out chaosHintsPayload
-	_ = json.Unmarshal(raw, &out)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return out, err
+	}
 	var snake struct {
 		KeyBlacklist    []string          `json:"key_blacklist"`
 		FirstScreenHint *chaos.ScreenHint `json:"first_screen_hint"`
 	}
-	_ = json.Unmarshal(raw, &snake)
+	if err := json.Unmarshal(raw, &snake); err != nil {
+		return out, err
+	}
 	if out.KeyBlacklist == nil {
 		out.KeyBlacklist = snake.KeyBlacklist
 	}
 	if out.FirstScreenHint == nil {
 		out.FirstScreenHint = snake.FirstScreenHint
 	}
-	return out
+	return out, nil
 }
 
 // ChaosHintsSaveHandler handles POST /chaos/hints – persists chaos hint data.
@@ -2137,7 +2146,11 @@ func (app *App) ChaosHintsSaveHandler(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid JSON body"})
 		return
 	}
-	req := decodeChaosHintsRequest(raw)
+	req, err := decodeChaosHintsRequest(raw)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid chaos hints payload: " + err.Error()})
+		return
+	}
 
 	// Overlay only the fields this request carried onto what is stored. The
 	// per-screen card and the MCP tool each send one field at a time, and

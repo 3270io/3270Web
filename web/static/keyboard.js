@@ -430,6 +430,14 @@
         });
       })
       .then(function (response) {
+        // A 409 above reloaded the page and returned nothing. Stop the chain
+        // here rather than reading .ok off a missing response, which would throw
+        // into the catch and fall back to a full-page form.submit() — and that
+        // POST goes to SubmitHandler, which does not check X-3270-Session, so
+        // the keystrokes this tab was refused could still reach the wrong host.
+        if (!response) {
+          return;
+        }
         if (!response.ok) {
           return failedRequest(response, "content refresh failed");
         }
