@@ -42,23 +42,23 @@ func TestRenderScreenStreamUpdateDetectsChange(t *testing.T) {
 	// (renderFormatted instead walks s.Fields, which is empty on a bare
 	// MockHost screen, so a raw buffer edit wouldn't show up there).
 	mh.Screen.IsFormatted = false
-	lastHTML := ""
+	var last screenStreamFrame
 
-	_, changed := app.renderScreenStreamUpdate(sess, &lastHTML)
+	_, changed := app.renderScreenStreamUpdate(sess, &last)
 	if !changed {
 		t.Fatalf("first render reported unchanged, want changed (nothing pushed yet)")
 	}
-	if lastHTML == "" {
-		t.Fatalf("lastHTML was not populated after a changed render")
+	if last.html == "" {
+		t.Fatalf("the last frame was not populated after a changed render")
 	}
 
-	_, changedAgain := app.renderScreenStreamUpdate(sess, &lastHTML)
+	_, changedAgain := app.renderScreenStreamUpdate(sess, &last)
 	if changedAgain {
 		t.Fatalf("second render with no host mutation reported changed, want unchanged")
 	}
 
 	mh.Screen.Buffer[0][0] = 'X'
-	_, changedAfterMutation := app.renderScreenStreamUpdate(sess, &lastHTML)
+	_, changedAfterMutation := app.renderScreenStreamUpdate(sess, &last)
 	if !changedAfterMutation {
 		t.Fatalf("render after mutating the screen buffer reported unchanged, want changed")
 	}
@@ -74,8 +74,8 @@ func TestRenderScreenStreamUpdateYieldsDuringPlayback(t *testing.T) {
 		sess.Playback = &session.WorkflowPlayback{Active: true}
 	})
 
-	lastHTML := ""
-	_, changed := app.renderScreenStreamUpdate(sess, &lastHTML)
+	var last screenStreamFrame
+	_, changed := app.renderScreenStreamUpdate(sess, &last)
 	if changed {
 		t.Fatalf("renderScreenStreamUpdate pushed a change while playback is active, want it to yield")
 	}
@@ -140,5 +140,72 @@ func TestScreenStreamHandlerPushesAndReconnects(t *testing.T) {
 	}
 	if !sawDataLine {
 		t.Fatalf("did not observe an SSE data line within the deadline")
+	}
+}
+
+// TestRenderScreenStreamUpdateSeesWhatTheTextDoesNotSay guards the comparison
+// that lets an idle poll skip rendering: anything the page draws, not only the
+// characters, has to count as a change.
+func TestRenderScreenStreamUpdateSeesWhatTheTextDoesNotSay(t *testing.T) {
+	app, mh, sess := newScreenStreamTestApp(t)
+	idleStatus := "U F U C(host) I 2 24 80 0 0 0x0 0.001"
+	mh.Screen.Status = idleStatus
+	mh.Screen.Fields = []*host.Field{host.NewField(mh.Screen, 0, 1, 1, 10, 1, host.AttrColDefault, host.AttrEhDefault)}
+	var last screenStreamFrame
+	if _, changed := app.renderScreenStreamUpdate(sess, &last); !changed {
+		t.Fatal("first render reported unchanged")
+	}
+
+	mh.Screen.Status = "U F U C(host) I 2 24 80 0 0 0x0 0.093"
+	if _, changed := app.renderScreenStreamUpdate(sess, &last); changed {
+		t.Fatal("a different command time in the status line was pushed as a change")
+	}
+
+	for _, tc := range []struct {
+		name   string
+		change func()
+	}{
+		{"field colour", func() { mh.Screen.Fields[0].Color = host.AttrColRed }},
+		{"field value", func() { mh.Screen.Fields[0].SetValue("typed") }},
+		{"field added", func() {
+			mh.Screen.Fields = append(mh.Screen.Fields, host.NewField(mh.Screen, 0, 1, 3, 10, 3, host.AttrColDefault, host.AttrEhDefault))
+		}},
+		{"keyboard locked", func() { mh.Screen.Status = "L F U C(host) I 2 24 80 0 0 0x0 0.001" }},
+	} {
+		tc.change()
+		if _, changed := app.renderScreenStreamUpdate(sess, &last); !changed {
+			t.Errorf("%s: reported unchanged, want a push", tc.name)
+		}
+		if _, changed := app.renderScreenStreamUpdate(sess, &last); changed {
+			t.Errorf("%s: pushed twice", tc.name)
+		}
+	}
+}
+
+// BenchmarkScreenStreamIdlePoll is one poll of a stream whose screen has not
+// changed, which is what every open tab does while nobody is typing.
+func BenchmarkScreenStreamIdlePoll(b *testing.B) {
+	mh, err := host.NewMockHost("")
+	if err != nil {
+		b.Fatal(err)
+	}
+	mh.Connected = true
+	for y := 0; y < mh.Screen.Height; y++ {
+		for x := range mh.Screen.Buffer[y] {
+			mh.Screen.Buffer[y][x] = 'A' + rune((x+y)%26)
+		}
+		mh.Screen.Fields = append(mh.Screen.Fields,
+			host.NewField(mh.Screen, host.AttrProtected, 1, y, 39, y, host.AttrColGreen, host.AttrEhDefault),
+			host.NewField(mh.Screen, 0, 41, y, 78, y, host.AttrColDefault, host.AttrEhDefault))
+	}
+	app := &App{SessionManager: session.NewManager(), Renderer: render.NewHtmlRenderer(), chaosEngines: newChaosEngineStore()}
+	sess := app.SessionManager.CreateSession(mh)
+	var last screenStreamFrame
+	app.renderScreenStreamUpdate(sess, &last)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, changed := app.renderScreenStreamUpdate(sess, &last); changed {
+			b.Fatal("an idle screen was pushed")
+		}
 	}
 }

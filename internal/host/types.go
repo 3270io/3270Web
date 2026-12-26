@@ -3,6 +3,7 @@
 package host
 
 import (
+	"slices"
 	"strings"
 )
 
@@ -142,6 +143,31 @@ func (s *Screen) Clone() *Screen {
 		}
 	}
 	return out
+}
+
+// SameContent reports whether two screens would be drawn the same: size, text,
+// attributes, fields and cursor. Status is left out because it carries the
+// time the last command took, which differs on every read of an idle screen.
+func (s *Screen) SameContent(o *Screen) bool {
+	if s == nil || o == nil {
+		return s == o
+	}
+	if s.Width != o.Width || s.Height != o.Height || s.IsFormatted != o.IsFormatted ||
+		s.CursorX != o.CursorX || s.CursorY != o.CursorY ||
+		!slices.EqualFunc(s.Buffer, o.Buffer, slices.Equal[[]rune]) ||
+		!slices.EqualFunc(s.CellAttrs, o.CellAttrs, slices.Equal[[]CellAttr]) {
+		return false
+	}
+	return slices.EqualFunc(s.Fields, o.Fields, func(a, b *Field) bool {
+		if a == nil || b == nil {
+			return a == b
+		}
+		// Value is a cache GetValue fills on first use, so compare what it
+		// answers and not whether it has been asked.
+		x, y := *a, *b
+		x.Screen, y.Screen, x.Value, y.Value = nil, nil, "", ""
+		return x == y && a.GetValue() == b.GetValue()
+	})
 }
 
 // Field represents a region on the screen with specific attributes.
