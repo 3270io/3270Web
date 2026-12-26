@@ -1,6 +1,6 @@
 module github.com/jnnngs/3270Web
 
-go 1.26.0
+go 1.26.12
 
 require (
 	github.com/gin-gonic/gin v1.11.0
