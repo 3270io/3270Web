@@ -56,3 +56,8 @@ Action: Documented the empty string behavior in `docs/configuration.md` after ve
 Learning: The application enforces strict SSRF protections (blocking link-local IPs) and supports a special `sampleapp:` scheme for internal demos, but neither was documented in the configuration guide.
 Impact: Users connecting to internal link-local addresses would be rejected without explanation, and the `sampleapp` feature was mysterious.
 Action: Documented supported host formats and security restrictions in `docs/configuration.md`.
+
+## 2026-12-29 - A proxy setting documented by one of its two headers
+Learning: `TRUST_PROXY_HEADERS` also decides the client address, from the last `X-Forwarded-For` entry, but `docs/configuration.md` and its nginx example covered only `X-Forwarded-Proto`. nginx forwards a client's own `X-Forwarded-For` unless told to set it.
+Impact: Copying the documented example let a client choose the address used by the sign-in throttle, session pinning and the audit trail.
+Action: When a setting makes the server trust a header, the example must set every header it trusts. Check examples against `internal/reqsec` when that package changes.
