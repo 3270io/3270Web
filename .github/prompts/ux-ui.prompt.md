@@ -8,7 +8,7 @@
 
 ## Inputs
 - **Goal:** <goal>
-- **Scope:** <scope> (e.g., `web/templates/screen.html`, `web/static/keys.js`)
+- **Scope:** <scope> (e.g., `web/templates/screen.html`, `web/static/keyboard.js`)
 - **Files:** <files>
 - **Constraints:** <constraints> (e.g., must work without a JS bundler, must not break the terminal grid layout)
 
