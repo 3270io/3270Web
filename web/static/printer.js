@@ -60,6 +60,9 @@
     var bindRadios = modal.querySelectorAll("[data-printer-bind]");
     var timer = null;
     var busy = false;
+    // The jobs the list was last drawn from, so a poll that brings nothing new
+    // leaves the list, and the keyboard's place in it, alone.
+    var shownJobs = null;
     // The last failure the operator caused, held until they do something else.
     //
     // Without this the poll erases it: an operator clicks Start, the host
@@ -173,6 +176,11 @@
     }
 
     function renderJobs(jobs) {
+      var key = JSON.stringify(jobs || []);
+      if (key === shownJobs) {
+        return;
+      }
+      shownJobs = key;
       jobsEl.textContent = "";
       if (!jobs || !jobs.length) {
         var empty = document.createElement("p");
@@ -197,7 +205,8 @@
       meta.className = "printer-job-meta";
       var when = document.createElement("span");
       when.className = "printer-job-when";
-      when.textContent = timeLabel(job.received_at) || job.name;
+      var label = timeLabel(job.received_at) || job.name;
+      when.textContent = label;
       meta.appendChild(when);
       var size = document.createElement("span");
       size.className = "printer-job-size";
@@ -221,11 +230,13 @@
       download.href = "/printer/jobs/download?name=" + encodeURIComponent(job.name);
       download.setAttribute("download", job.name);
       download.textContent = "Download";
+      download.setAttribute("aria-label", "Download print job, " + label);
       actions.appendChild(download);
       var remove = document.createElement("button");
       remove.type = "button";
       remove.className = "printer-job-delete";
       remove.textContent = "Delete";
+      remove.setAttribute("aria-label", "Delete print job, " + label);
       remove.addEventListener("click", function () {
         request("POST", "/printer/jobs/delete?name=" + encodeURIComponent(job.name))
           .then(function () {
