@@ -261,7 +261,7 @@ where the rest of the deployment is described.
 | `ALLOWED_HOSTS` | unset | Which mainframes this instance may connect to, as comma-separated globs, on every path. Unset means any host the usual validation allows — see [Limiting what an instance can reach](multi-user.md#limiting-what-an-instance-can-reach) |
 | `RATE_LIMIT_CONNECT` / `_CHAOS` / `_TRANSFER` / `_AI` / `_AICONTROL` | 20 / 10 / 20 / 60 / 120 | Requests a minute per account on the routes that cost the instance something. 0 turns one off |
 | `AUDIT_LOG_PATH` | `audit.log` beside the account store | Where the [audit trail](multi-user.md#the-audit-trail) is written. It is always on; this only moves it |
-| `TRUST_PROXY_HEADERS` | off | Believing `X-Forwarded-Proto`, so cookies keep their `Secure` flag behind a proxy that terminated TLS. Only set it when a proxy really is in front of this server — the header is set by whoever sends the request |
+| `TRUST_PROXY_HEADERS` | off | Believing `X-Forwarded-Proto`, so cookies keep their `Secure` flag behind a proxy that terminated TLS, and the last `X-Forwarded-For` entry as the client's address. Only set it when a proxy really is in front of this server and [sets both headers](#running-behind-a-reverse-proxy) — otherwise they are set by whoever sends the request |
 | `TLS_TERMINATED_UPSTREAM` | off | Asserting that TLS is terminated in front of this server when the edge forwards no headers at all — a tunnel daemon, a sidecar. Applies to every request regardless of headers; see [When the sign-in page still says the connection is not encrypted](multi-user.md#when-the-sign-in-page-still-says-the-connection-is-not-encrypted). Prefer `TRUST_PROXY_HEADERS` where `X-Forwarded-Proto` does arrive |
 
 `ALLOW_LOG_ACCESS` is the fifth, and it does have a Settings field — see
@@ -314,19 +314,26 @@ session cookies would be issued without the `Secure` flag even though the
 user is browsing over HTTPS.
 
 Set `TRUST_PROXY_HEADERS=true` so 3270Web reads `X-Forwarded-Proto` and marks
-its cookies `Secure` accordingly.
+its cookies `Secure` accordingly. The same setting makes it take the client's
+address from `X-Forwarded-For`, for the sign-in throttle, session address
+pinning and the audit trail.
 
 !!! warning "Only enable this behind a proxy you control"
-    `X-Forwarded-Proto` is just a request header. If 3270Web is reachable
-    directly, any client can set it and assert that its own plain-HTTP
-    connection is secure. Leave this unset unless every route to the app
-    passes through a proxy that overwrites the header.
+    Both are just request headers. If 3270Web is reachable directly, any
+    client can set them, assert that its own plain-HTTP connection is secure
+    and choose its own address. Leave this unset unless every route to the app
+    passes through a proxy that sets both headers.
 
-Ensure the proxy sets the header on the way through, for example in nginx:
+Ensure the proxy sets both headers on the way through, for example in nginx:
 
 ```nginx
 proxy_set_header X-Forwarded-Proto $scheme;
+proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 ```
+
+Do not leave out the second line: nginx passes on an `X-Forwarded-For` it was
+not told to set, so the client's own value would be believed. With more than
+one proxy in front, see [Which address is believed](multi-user.md#which-address-is-believed).
 
 ## User Accounts
 

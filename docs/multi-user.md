@@ -184,7 +184,21 @@ so 3270Web reads `X-Forwarded-Proto` and `X-Forwarded-For`, marks its cookies
 `Secure`, and sees real client addresses instead of the proxy's. Only enable
 it behind a proxy you control: those headers are set by whoever sends the
 request, so a directly-reachable instance would let any client assert its own
-connection is secure and choose its own apparent address.
+connection is secure and choose its own apparent address. The nginx lines are
+in [Running Behind a Reverse Proxy](configuration.md#running-behind-a-reverse-proxy).
+
+### Which address is believed
+
+Only the **last** entry in `X-Forwarded-For` is used, because that is the one
+the proxy next to 3270Web added; anything before it may have been written by
+the client. `TestClientIP_HonoursForwardedForWhenTrusted` in
+`internal/reqsec/reqsec_test.go` holds this.
+
+That assumes one proxy. Behind a chain — a CDN, then nginx — the last entry is
+the CDN's address, so people arriving through the same CDN address share one
+sign-in throttle and look alike in the audit trail. Have the proxy nearest
+3270Web work out the real client address and send that as the last entry; in
+nginx, `set_real_ip_from` and `real_ip_header` do this.
 
 ### When the sign-in page still says the connection is not encrypted
 
