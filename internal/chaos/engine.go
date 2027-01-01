@@ -1592,11 +1592,7 @@ func (e *Engine) snapshotAreaValuesLocked(hash string) map[string][]string {
 	if !ok || area == nil || len(area.KnownWorkingValues) == 0 {
 		return nil
 	}
-	out := make(map[string][]string, len(area.KnownWorkingValues))
-	for k, vs := range area.KnownWorkingValues {
-		out[k] = append([]string(nil), vs...)
-	}
-	return out
+	return cloneStringListMap(area.KnownWorkingValues)
 }
 
 // snapshotAreaTriedValuesLocked returns a copy of previously written values
@@ -1610,11 +1606,7 @@ func (e *Engine) snapshotAreaTriedValuesLocked(hash string) map[string][]string 
 	if !ok || area == nil || len(area.KnownTriedValues) == 0 {
 		return nil
 	}
-	out := make(map[string][]string, len(area.KnownTriedValues))
-	for k, vs := range area.KnownTriedValues {
-		out[k] = append([]string(nil), vs...)
-	}
-	return out
+	return cloneStringListMap(area.KnownTriedValues)
 }
 
 // snapshotScreenHintLocked returns a copy of the configured screen-scoped hint
