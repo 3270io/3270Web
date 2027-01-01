@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/jnnngs/3270Web/internal/host"
 )
 
 func pad80(line string) string {
@@ -130,6 +132,45 @@ func TestDraftGuardPositionIsExact(t *testing.T) {
 	got := line[anchor.Column-1 : anchor.Column-1+len(anchor.Text)]
 	if got != anchor.Text {
 		t.Errorf("anchor points at %q but claims %q", got, anchor.Text)
+	}
+}
+
+// A position is a screen cell, not a byte. A host that paints accented letters
+// must still give a guard that matches when the task runs, and a label read up
+// to its field: one cut short by a letter stops "Password" looking like a secret.
+func TestDraftPositionsCountCellsNotBytes(t *testing.T) {
+	const title = "  Réf. générée      MENU PRINCIPAL"
+	const field = " Contraseña o código / Password"
+	screen := &host.Screen{Width: 80, Height: 3, Buffer: [][]rune{[]rune(title), nil, []rune(field)}}
+	column := len([]rune(field)) + 1
+
+	draft, err := DraftFromRecording("X", []RecordedStep{
+		{Type: "FillString", Row: 3, Column: column, Text: "hunter2"},
+		{Type: "PressEnter"},
+	}, []RecordedScreen{{StepIndex: 0, Text: screen.Text()}}, screen.Text())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	guards := draft.Task.Steps[0].Expect
+	if len(guards) != 1 || guards[0].Text != "MENU PRINCIPAL" {
+		t.Fatalf("guards = %+v, want the panel title", guards)
+	}
+	if failure := checkExpectations(screen, guards); failure != nil {
+		t.Errorf("the guard does not match the screen it came from: %+v", failure)
+	}
+
+	p := draft.Task.Parameters[0]
+	if want := strings.TrimSpace(field); p.Label != want {
+		t.Errorf("label = %q, want %q", p.Label, want)
+	}
+	if !p.Sensitive || p.Example != "" {
+		t.Errorf("the recorded password was kept in the draft: %+v", p)
+	}
+	// The wizard has no box for a parameter's name, so a draft that does not
+	// validate is one nobody can save.
+	if err := draft.Task.Validate(); err != nil {
+		t.Errorf("the draft does not validate: %v", err)
 	}
 }
 
