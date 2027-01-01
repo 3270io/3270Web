@@ -182,6 +182,42 @@ func TestSetupClosesAfterFirstAdmin(t *testing.T) {
 	}
 }
 
+// A right code paired with a form validation error must not consume any of
+// the lockout allowance. The handler pre-counts every attempt under the same
+// lock that checks the allowance (closing the window where parallel wrong-code
+// guesses would all pass the limiter before the first failure was recorded);
+// a correct code refunds that pre-count, so an operator typing the password
+// they just chose and getting the strength check back is not nudged towards
+// the lockout.
+func TestSetupRightCodeWithBadFormDoesNotConsumeAllowance(t *testing.T) {
+	app, r := newSetupTestApp(t)
+	code := app.setup.code
+
+	for i := 0; i < loginFreeAttempts*2; i++ {
+		w := postSetup(r, url.Values{
+			"setupCode":       {code},
+			"username":        {"alice"},
+			"password":        {"short"},
+			"confirmPassword": {"short"},
+		}, "10.0.0.1")
+		if w.Code != http.StatusBadRequest {
+			t.Fatalf("attempt %d with a short password = %d, want 400", i, w.Code)
+		}
+	}
+
+	// A wrong code from the same address must still produce the ordinary 401,
+	// not a 429 — none of the right-code form errors above counted as failures.
+	w := postSetup(r, url.Values{
+		"setupCode":       {"AAAA-BBBB-CCCC-DDDD"},
+		"username":        {"alice"},
+		"password":        {loginTestPassword},
+		"confirmPassword": {loginTestPassword},
+	}, "10.0.0.1")
+	if w.Code != http.StatusUnauthorized {
+		t.Errorf("wrong code after right-code form errors = %d, want 401 (no lockout)", w.Code)
+	}
+}
+
 func TestSetupValidatesInput(t *testing.T) {
 	app, r := newSetupTestApp(t)
 	code := app.setup.code

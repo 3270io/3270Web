@@ -309,15 +309,18 @@ func (app *App) SetupHandler(c *gin.Context) {
 	confirm := c.PostForm("confirmPassword")
 
 	// Throttle the code as if it were a password, because that is what it is.
+	// Attempt counts the failure up front, under the same lock that checks the
+	// allowance: Allow then RecordFailure let parallel guesses all pass the
+	// limiter before the first failure was recorded, which is what login.go
+	// closed in the password-form path. See loginLimiter.Attempt.
 	limitKeys := []string{"setup:" + clientIP}
-	if ok, retryIn := app.loginLimiter.Allow(limitKeys...); !ok {
+	if ok, retryIn := app.loginLimiter.Attempt(limitKeys...); !ok {
 		c.Header("Retry-After", strconv.Itoa(retryAfterSeconds(retryIn)))
 		app.renderSetup(c, http.StatusTooManyRequests, "Too many attempts. Try again in "+retryAfterText(retryIn)+".")
 		return
 	}
 
 	if !app.setup.matches(code) {
-		app.loginLimiter.RecordFailure(limitKeys...)
 		log.Printf("auth: setup attempted from %s with an incorrect code", clientIP)
 		app.auditRecorder().Log(audit.Entry{
 			Event: audit.EventFirstAdmin, Outcome: audit.Denied, ClientIP: clientIP,
@@ -326,6 +329,12 @@ func (app *App) SetupHandler(c *gin.Context) {
 		app.renderSetup(c, http.StatusUnauthorized, "That setup code is not correct. It is printed in the server log.")
 		return
 	}
+	// The code was right; refund the pre-counted failure so a form-validation
+	// error below (bad username, password too short, mismatched confirmation)
+	// does not eat into the operator's remaining allowance. Only a wrong code
+	// counts against the lockout, which is the behaviour this handler had
+	// before Attempt replaced Allow.
+	app.loginLimiter.Reset(limitKeys...)
 	if err := users.ValidateUsername(username); err != nil {
 		c.Set(setupFocusKey, "username")
 		app.renderSetup(c, http.StatusBadRequest, humanPasswordError(err))
