@@ -71,6 +71,7 @@ func AreaForScreen(mm *MindMap, s *host.Screen) (string, *MindMapArea, bool) {
 	fields := len(s.Fields)
 
 	bestKey, bestScore := "", 0.0
+	sigRunes := []rune(sig)
 	var prevRow, currRow []int
 	for key, area := range mm.Areas {
 		if area == nil || strings.TrimSpace(key) == "" || area.DedupSignature == "" {
@@ -82,11 +83,24 @@ func AreaForScreen(mm *MindMap, s *host.Screen) (string, *MindMapArea, bool) {
 		if diff := area.FieldCount - fields; diff > 2 || diff < -2 {
 			continue
 		}
-		score := similarityRatioBuf(sig, normalizeDedupSignature(area.DedupSignature), &prevRow, &currRow)
+		areaTitle := ""
 		if titleSig != "" {
-			if areaTitle := normalizeAreaTitleDedupSignature(area.Label); areaTitle != "" {
-				score = score*0.9 + similarityRatioBuf(titleSig, areaTitle, &prevRow, &currRow)*0.1
-			}
+			areaTitle = normalizeAreaTitleDedupSignature(area.Label)
+		}
+		// The lowest layout score that can still pass once the title's 10% is
+		// counted at its best, as in matchDedupArea. Most areas fall short of it,
+		// and the capped comparison gives up on those after a narrow band of the
+		// edit-distance table instead of filling all ~4M cells of it.
+		minLayout := areaMatchSimilarity
+		if areaTitle != "" {
+			minLayout = (areaMatchSimilarity - 0.1) / 0.9
+		}
+		score, ok := similarityRatioCapped(sigRunes, []rune(normalizeDedupSignature(area.DedupSignature)), minLayout, &prevRow, &currRow)
+		if !ok {
+			continue
+		}
+		if areaTitle != "" {
+			score = score*0.9 + similarityRatioBuf(titleSig, areaTitle, &prevRow, &currRow)*0.1
 		}
 		if score > bestScore || (score == bestScore && key < bestKey) {
 			bestKey, bestScore = key, score
