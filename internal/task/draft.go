@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Building a task from a recording.
@@ -318,7 +319,9 @@ func guardCandidates(screen string, limit int) []Expect {
 				score += 8
 			}
 			onRow = append(onRow, scored{
-				expect: Expect{Row: row + 1, Column: m[0] + 1, Text: text},
+				// A column counts screen cells, and the match is in bytes: an
+				// accented letter earlier on the row is one cell and two bytes.
+				expect: Expect{Row: row + 1, Column: utf8.RuneCountInString(line[:m[0]]) + 1, Text: text},
 				score:  score,
 			})
 		}
@@ -365,12 +368,12 @@ func labelLeftOf(screen string, row, column int) (string, bool) {
 	if row > len(lines) {
 		return "", false
 	}
-	line := lines[row-1]
+	line := []rune(lines[row-1])
 	end := column - 1
 	if end > len(line) {
 		end = len(line)
 	}
-	left := line[:end]
+	left := string(line[:end])
 	// Strip the leader dots and punctuation 3270 panels use between a label
 	// and its field: "First Name  . . . ." -> "First Name".
 	left = strings.TrimRight(left, " .:_-")
@@ -419,7 +422,8 @@ func slugify(label string) string {
 	lastUnderscore := false
 	for _, r := range label {
 		switch {
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
+		// ASCII only, because that is all Validate takes in a parameter name.
+		case r < utf8.RuneSelf && (unicode.IsLetter(r) || unicode.IsDigit(r)):
 			sb.WriteRune(unicode.ToLower(r))
 			lastUnderscore = false
 		default:
